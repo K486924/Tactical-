@@ -2370,22 +2370,109 @@ function equipPlayerWeapon(idx) {
 const tracers = [], debrisPool = [];
 let tIdx = 0, dIdx = 0;
 
+const muzzleFX = { light: null, flash: [], smoke: [], sparks: [], shells: [], flashT: 0 };
+function makeFXTexture(kind) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const x = c.getContext('2d');
+  if (kind === 'flash') {
+    const g = x.createRadialGradient(64,64,2,64,64,62);
+    g.addColorStop(0,'rgba(255,255,235,1)');
+    g.addColorStop(0.12,'rgba(255,224,130,0.98)');
+    g.addColorStop(0.34,'rgba(255,130,35,0.72)');
+    g.addColorStop(0.68,'rgba(235,55,12,0.20)');
+    g.addColorStop(1,'rgba(120,20,0,0)');
+    x.fillStyle=g; x.fillRect(0,0,128,128);
+    x.save(); x.translate(64,64);
+    for(let i=0;i<12;i++){x.rotate(Math.PI/6);x.fillStyle='rgba(255,190,80,0.34)';x.beginPath();x.moveTo(-5,0);x.lineTo(0,-61);x.lineTo(5,0);x.fill();}
+    x.restore();
+  } else {
+    const g=x.createRadialGradient(64,64,3,64,64,62);
+    g.addColorStop(0,'rgba(95,100,105,0.34)');
+    g.addColorStop(0.42,'rgba(115,120,125,0.20)');
+    g.addColorStop(1,'rgba(100,105,110,0)');
+    x.fillStyle=g;x.fillRect(0,0,128,128);
+  }
+  const tex=new THREE.CanvasTexture(c); tex.needsUpdate=true; return tex;
+}
 function createEffects() {
   for (let i = 0; i < 24; i++) {
     const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
     const l = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xfef08a, transparent: true }));
-    l.frustumCulled = false;
-    l.visible = false;
-    scene.add(l);
-    tracers.push({ l, t: 0 });
+    l.frustumCulled = false; l.visible = false; scene.add(l); tracers.push({ l, t: 0 });
   }
-  const dg = new THREE.BoxGeometry(0.08, 0.08, 0.08);
+  const dg = new THREE.BoxGeometry(0.055, 0.055, 0.055);
   for (let i = 0; i < 64; i++) {
     const m = new THREE.Mesh(dg, new THREE.MeshBasicMaterial({ color: 0xcccccc }));
-    m.visible = false;
-    scene.add(m);
-    debrisPool.push({ m, vx: 0, vy: 0, vz: 0, t: 0 });
+    m.visible = false; scene.add(m); debrisPool.push({ m, vx: 0, vy: 0, vz: 0, t: 0 });
   }
+  const flashTex=makeFXTexture('flash'), smokeTex=makeFXTexture('smoke');
+  muzzleFX.light=new THREE.PointLight(0xffa43b,0,9,2); scene.add(muzzleFX.light);
+  for(let i=0;i<2;i++){
+    const mat=new THREE.SpriteMaterial({map:flashTex,color:i?0xff9a36:0xffefbd,transparent:true,opacity:0,blending:THREE.AdditiveBlending,depthWrite:false});
+    const sp=new THREE.Sprite(mat);sp.visible=false;scene.add(sp);muzzleFX.flash.push(sp);
+  }
+  for(let i=0;i<18;i++){
+    const mat=new THREE.SpriteMaterial({map:smokeTex,color:0x9da3a8,transparent:true,opacity:0,depthWrite:false});
+    const sp=new THREE.Sprite(mat);sp.visible=false;scene.add(sp);
+    muzzleFX.smoke.push({mesh:sp,vel:new THREE.Vector3(),life:0,max:0,size:0});
+  }
+  const sparkGeo=new THREE.SphereGeometry(0.012,5,5);
+  for(let i=0;i<32;i++){
+    const mat=new THREE.MeshBasicMaterial({color:0xffbd59,transparent:true,opacity:0,depthWrite:false});
+    const m=new THREE.Mesh(sparkGeo,mat);m.visible=false;scene.add(m);
+    muzzleFX.sparks.push({mesh:m,vel:new THREE.Vector3(),life:0,max:0});
+  }
+  const shellGeo=new THREE.CylinderGeometry(0.012,0.012,0.075,7);
+  shellGeo.rotateX(Math.PI/2);
+  const shellMat=new THREE.MeshStandardMaterial({color:0xc69a42,metalness:0.72,roughness:0.28});
+  for(let i=0;i<14;i++){
+    const m=new THREE.Mesh(shellGeo,shellMat);m.visible=false;scene.add(m);
+    muzzleFX.shells.push({mesh:m,vel:new THREE.Vector3(),spin:new THREE.Vector3(),life:0,bounces:0});
+  }
+}
+function spawnMuzzleFX(pos,w) {
+  if(!muzzleFX.light)return;
+  const id=w.id, power=id==='sniper'?1.65:id==='shotgun'?1.45:id==='lmg'?0.9:id==='smg'?0.72:1;
+  muzzleFX.light.position.copy(pos);
+  muzzleFX.light.intensity= id==='sniper'?5.8:id==='shotgun'?5.2:3.6;
+  muzzleFX.flashT=0.055;
+  muzzleFX.flash.forEach((sp,i)=>{
+    sp.position.copy(pos);
+    sp.scale.set((i?0.30:0.48)*power,(i?0.30:0.48)*power,1);
+    sp.material.opacity=i?0.72:1;
+    sp.material.rotation=Math.random()*Math.PI;
+    sp.visible=true;
+  });
+  const smokeCount=id==='sniper'?3:id==='shotgun'?4:2;
+  for(let i=0;i<smokeCount;i++){
+    const p=muzzleFX.smoke.find(q=>q.life<=0);if(!p)break;
+    p.mesh.position.copy(pos);
+    p.mesh.position.x+=(Math.random()-.5)*0.08;p.mesh.position.y+=(Math.random()-.5)*0.06;
+    p.vel.set((Math.random()-.5)*0.35,0.22+Math.random()*0.28,-0.12-Math.random()*0.25);
+    p.life=p.max=0.55+Math.random()*0.38;p.size=0.12+Math.random()*0.08;
+    p.mesh.scale.setScalar(p.size);p.mesh.material.opacity=0.30;p.mesh.visible=true;
+  }
+  const sparkCount=id==='sniper'?9:id==='shotgun'?11:id==='lmg'?4:6;
+  for(let i=0;i<sparkCount;i++){
+    const p=muzzleFX.sparks.find(q=>q.life<=0);if(!p)break;
+    p.mesh.position.copy(pos);
+    p.vel.set((Math.random()-.5)*2.8,(Math.random()-.25)*2.2,-1.0-Math.random()*3.5);
+    p.life=p.max=0.075+Math.random()*0.09;p.mesh.material.opacity=0.95;p.mesh.visible=true;
+  }
+}
+function spawnShellCasing(pos,w) {
+  const c=muzzleFX.shells.find(q=>q.life<=0);
+  if(!c)return;
+  const right=new THREE.Vector3(1,0,0).applyQuaternion(camera.quaternion).normalize();
+  const up=new THREE.Vector3(0,1,0).applyQuaternion(camera.quaternion).normalize();
+  c.mesh.position.copy(pos).addScaledVector(right,0.09).addScaledVector(up,0.025);
+  const eject=w.id==='shotgun'?2.8:w.id==='sniper'?2.1:2.5;
+  c.vel.copy(right).multiplyScalar(eject+Math.random()*0.8).addScaledVector(up,1.0+Math.random()*0.8);
+  c.vel.z+= (Math.random()-.5)*0.7;
+  c.spin.set(Math.random()*18,Math.random()*18,Math.random()*18);
+  c.life=3.8;c.bounces=0;c.mesh.visible=true;
+  c.mesh.rotation.set(Math.random()*6,Math.random()*6,Math.random()*6);
 }
 
 function spawnTracer(a, b) {
@@ -2414,21 +2501,46 @@ function spawnImpact(pos, colorHex, count = 8) {
 
 function updateEffects(dt) {
   for (const e of tracers) {
-    if (e.t > 0) {
-      e.t -= dt;
-      e.l.material.opacity = Math.max(0, e.t / 0.07);
-      if (e.t <= 0) e.l.visible = false;
-    }
+    if (e.t > 0) { e.t -= dt; e.l.material.opacity = Math.max(0,e.t/0.07); if(e.t<=0)e.l.visible=false; }
   }
   for (const d of debrisPool) {
     if (d.t > 0) {
-      d.t -= dt;
-      d.vy -= CFG.gravity * 0.75 * dt;
-      d.m.position.x += d.vx * dt;
-      d.m.position.y += d.vy * dt;
-      d.m.position.z += d.vz * dt;
-      if (d.t <= 0) d.m.visible = false;
+      d.t-=dt;d.vy-=CFG.gravity*0.75*dt;
+      d.m.position.x+=d.vx*dt;d.m.position.y+=d.vy*dt;d.m.position.z+=d.vz*dt;
+      d.m.rotation.x+=dt*7;d.m.rotation.z+=dt*5;
+      if(d.t<=0)d.m.visible=false;
     }
+  }
+  if(muzzleFX.light){
+    muzzleFX.flashT=Math.max(0,muzzleFX.flashT-dt);
+    muzzleFX.light.intensity*=Math.pow(0.0001,dt);
+    for(const sp of muzzleFX.flash){if(sp.visible){sp.material.opacity*=Math.pow(0.0001,dt);if(muzzleFX.flashT<=0||sp.material.opacity<0.015)sp.visible=false;}}
+  }
+  for(const p of muzzleFX.smoke){
+    if(p.life<=0)continue;
+    p.life-=dt;p.mesh.position.addScaledVector(p.vel,dt);
+    p.mesh.scale.setScalar(p.size+(1-p.life/p.max)*0.28);
+    p.mesh.material.opacity=0.30*Math.max(0,p.life/p.max);
+    if(p.life<=0)p.mesh.visible=false;
+  }
+  for(const p of muzzleFX.sparks){
+    if(p.life<=0)continue;
+    p.life-=dt;p.vel.y-=CFG.gravity*0.32*dt;p.mesh.position.addScaledVector(p.vel,dt);
+    p.mesh.material.opacity=Math.max(0,p.life/p.max);
+    if(p.life<=0)p.mesh.visible=false;
+  }
+  for(const c of muzzleFX.shells){
+    if(c.life<=0)continue;
+    c.life-=dt;c.vel.y-=CFG.gravity*dt;c.mesh.position.addScaledVector(c.vel,dt);
+    c.mesh.rotation.x+=c.spin.x*dt;c.mesh.rotation.y+=c.spin.y*dt;c.mesh.rotation.z+=c.spin.z*dt;
+    const floor=getFloorY(c.mesh.position.x,c.mesh.position.z)+0.035;
+    if(c.mesh.position.y<floor){
+      c.mesh.position.y=floor;
+      if(c.bounces<1&&Math.abs(c.vel.y)>0.55){c.vel.y=Math.abs(c.vel.y)*0.28;c.vel.x*=0.62;c.vel.z*=0.62;c.bounces++;}
+      else{c.vel.y=0;c.vel.x*=Math.pow(0.04,dt);c.vel.z*=Math.pow(0.04,dt);}
+    }
+    if(c.life<0.65)c.mesh.material.transparent=true;
+    if(c.life<=0){c.mesh.visible=false;c.mesh.material.transparent=false;}
   }
 }
 
@@ -2737,7 +2849,6 @@ const rc = new THREE.Raycaster();
 
 function fireShot(w) {
   camera.updateMatrixWorld(true);
-  SFX.shoot(w.id, _mzPos);
 
   let sp = lerp(w.spreadHip, w.spreadAds, W.adsK);
   if (P.moving || !P.grounded) sp *= 1.55;
@@ -2753,6 +2864,11 @@ function fireShot(w) {
     playerRig.root.updateMatrixWorld(true);
     playerRig.muzzleTip.getWorldPosition(_mzPos);
   } else tpsGunMesh.getWorldPosition(_mzPos);
+
+  // One complete muzzle event per trigger pull (not per shotgun pellet).
+  SFX.shoot(w.id, _mzPos);
+  spawnMuzzleFX(_mzPos, w);
+  spawnShellCasing(_mzPos, w);
 
   const targets = [];
   if (dummiesOn) for (const m of dummyMeshes) if (m.userData.d.userData.alive) targets.push(m);
@@ -2833,10 +2949,8 @@ function fireShot(w) {
     SFX.hit();
   }
 
-  if (muzzleMesh) {
-    muzzleMesh.visible = true;
-    setTimeout(() => { if (muzzleMesh) muzzleMesh.visible = false; }, 40);
-  }
+  // The world-space muzzle flash pool above replaces the old flat yellow muzzle sphere.
+  if (muzzleMesh) muzzleMesh.visible = false;
 
   if (NET.peer && NET.conns.size) netBroadcast({ t: 'shotSfx', w: w.id, x: _mzPos.x, y: _mzPos.y, z: _mzPos.z });
   W.rec = Math.min(0.28, W.rec + w.kick * (1 - 0.42 * W.adsK));
