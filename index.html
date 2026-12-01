@@ -4246,6 +4246,9 @@ function releaseInputs() {
   touches.move = touches.look = null;
   fireTouch = null;
   input.fireBtn = input.fireMouse = input.adsMouse = input.aimThrow = false;
+  if (trajLine) trajLine.visible = false;
+  if (heldThrowableMesh) heldThrowableMesh.visible = false;
+  if (typeof updateThrowableHud === 'function') updateThrowableHud();
   $('bFire').classList.remove('on');
   for (const k in keys) keys[k] = 0;
   $('stick').style.display = 'none';
