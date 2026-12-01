@@ -700,7 +700,7 @@ const SFX = {
       panner.pan.setValueAtTime(pan, now);
       const gain = ctx.createGain();
       gain.gain.value = attenuation;
-      filter.connect(panner); panner.connect(gain); gain.connect(ctx.destination);
+      panner.connect(gain); gain.connect(ctx.destination);
       return { filter, panner, gain };
     };
     const noise = (duration, filterType, cutoff, peak, attack, decay, startAt, panBus = true) => {
