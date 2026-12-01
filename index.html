@@ -649,7 +649,24 @@ const SFX = {
     }
     if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
   },
-  playTone(freq, endFreq, dur, type = 'sawtooth', gainVal = 0.18) {
+  spatialOutput(worldPos, atTime) {
+    if (!worldPos || !camera) return this.ctx.destination;
+    const ctx = this.ctx;
+    const dx = worldPos.x - camera.position.x, dy = worldPos.y - camera.position.y, dz = worldPos.z - camera.position.z;
+    const distance = Math.hypot(dx, dy, dz);
+    const rightX = camera.matrixWorld.elements[0], rightZ = camera.matrixWorld.elements[2];
+    const pan = clamp((dx * rightX + dz * rightZ) / Math.max(1, distance), -1, 1);
+    const panner = ctx.createStereoPanner();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+    panner.pan.setValueAtTime(pan, atTime);
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(Math.max(420, 14500 / (1 + distance * 0.055)), atTime);
+    gain.gain.setValueAtTime(1 / (1 + distance * 0.035 + distance * distance * 0.0012), atTime);
+    filter.connect(panner); panner.connect(gain); gain.connect(ctx.destination);
+    return filter;
+  },
+  playTone(freq, endFreq, dur, type = 'sawtooth', gainVal = 0.18, worldPos = null) {
     if (!this.enabled) return;
     this.init();
     if (!this.ctx) return;
@@ -661,10 +678,10 @@ const SFX = {
     osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), t + dur);
     g.gain.setValueAtTime(gainVal, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-    osc.connect(g); g.connect(this.ctx.destination);
+    osc.connect(g); g.connect(this.spatialOutput(worldPos, t));
     osc.start(t); osc.stop(t + dur);
   },
-  playNoise(dur, filterFreq = 1200, gainVal = 0.22) {
+  playNoise(dur, filterFreq = 1200, gainVal = 0.22, worldPos = null) {
     if (!this.enabled) return;
     this.init();
     if (!this.ctx) return;
@@ -681,7 +698,7 @@ const SFX = {
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(gainVal, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-    src.connect(flt); flt.connect(g); g.connect(this.ctx.destination);
+    src.connect(flt); flt.connect(g); g.connect(this.spatialOutput(worldPos, t));
     src.start(t);
   },
   shoot(wId, worldPos = null) {
@@ -692,7 +709,7 @@ const SFX = {
 
     // Weapon-specific character; all three acoustic phases remain independent.
     const profile = {
-      sniper:  { body: 155, low: 0.34, crack: 0.34, tail: 0.23, duration: 0.46, click: 0.20 },
+      sniper:  { body: 112, low: 0.52, crack: 0.52, tail: 0.38, duration: 0.92, click: 0.30 },
       shotgun: { body: 125, low: 0.38, crack: 0.32, tail: 0.24, duration: 0.42, click: 0.18 },
       smg:     { body: 245, low: 0.17, crack: 0.22, tail: 0.10, duration: 0.27, click: 0.13 },
       dmr:     { body: 185, low: 0.29, crack: 0.30, tail: 0.18, duration: 0.38, click: 0.17 },
@@ -763,19 +780,33 @@ const SFX = {
     }
 
     // TAIL: longer, darker outdoor/room decay.
-    noise(profile.duration, 'lowpass', 2100, profile.tail, 0.012, profile.duration * 0.88, now + 0.075);
+    noise(profile.duration, 'lowpass', wId === 'sniper' ? 1450 : 2100, profile.tail, 0.012, profile.duration * 0.88, now + 0.075);
+    if (wId === 'sniper') {
+      // Heavy rifle concussion: a short sub-bass pressure wave under the sharp crack.
+      const sub = ctx.createOscillator(), subGain = ctx.createGain(), subBus = makeBus(260);
+      sub.type = 'triangle';
+      sub.frequency.setValueAtTime(74 * pitch, now + 0.008);
+      sub.frequency.exponentialRampToValueAtTime(31, now + 0.42);
+      subGain.gain.setValueAtTime(0.0001, now + 0.008);
+      subGain.gain.linearRampToValueAtTime(0.48 * variation, now + 0.035);
+      subGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.46);
+      sub.connect(subBus.filter); subBus.filter.connect(subGain); subGain.connect(subBus.panner);
+      sub.start(now + 0.008); sub.stop(now + 0.47);
+      // Distant, delayed report/echo gives the heavy shot a larger outdoor signature.
+      noise(0.42, 'lowpass', 780, 0.16, 0.008, 0.34, now + 0.24);
+    }
 
     // Bolt / shell casing tick, separated from the muzzle report.
     noise(0.035, 'highpass', 5200, profile.click, 0.001, 0.026, now + profile.duration * 0.78);
   },
-  hit() { this.playTone(1200, 1800, 0.05, 'sine', 0.15); },
-  reload() { this.playTone(520, 780, 0.08, 'triangle', 0.12); },
-  explode() { this.playNoise(0.75, 420, 0.45); this.playTone(95, 22, 0.65, 'sawtooth', 0.35); },
-  flash() { this.playTone(2900, 2600, 1.4, 'sine', 0.16); this.playNoise(0.35, 3200, 0.28); },
-  heal() { this.playTone(440, 880, 0.35, 'sine', 0.16); },
-  crateOpen() { this.playTone(340, 680, 0.18, 'triangle', 0.16); },
-  shieldDeploy() { this.playTone(240, 520, 0.2, 'square', 0.15); },
-  shieldBreak() { this.playNoise(0.4, 2800, 0.3); this.playTone(320, 70, 0.3, 'sawtooth', 0.2); }
+  hit() { this.playNoise(0.075, 1800, 0.10); this.playTone(190, 90, 0.11, 'triangle', 0.07); },
+  reload(pos = null) { this.playNoise(0.12, 3600, 0.10, pos); this.playTone(210, 125, 0.16, 'triangle', 0.07, pos); this.playNoise(0.07, 5200, 0.07, pos); },
+  explode(pos = null) { this.playNoise(0.85, 520, 0.52, pos); this.playTone(88, 24, 0.78, 'sawtooth', 0.38, pos); this.playNoise(0.32, 1900, 0.15, pos); },
+  flash(pos = null) { this.playNoise(0.48, 4200, 0.25, pos); this.playTone(180, 65, 0.32, 'sine', 0.10, pos); },
+  heal(pos = null) { this.playNoise(0.16, 2400, 0.06, pos); this.playNoise(0.12, 4200, 0.05, pos); },
+  crateOpen(pos = null) { this.playNoise(0.18, 3100, 0.12, pos); this.playTone(180, 95, 0.22, 'triangle', 0.08, pos); this.playNoise(0.08, 5600, 0.08, pos); },
+  shieldDeploy(pos = null) { this.playNoise(0.22, 1500, 0.17, pos); this.playTone(145, 75, 0.24, 'triangle', 0.12, pos); },
+  shieldBreak(pos = null) { this.playNoise(0.48, 2400, 0.28, pos); this.playTone(180, 48, 0.42, 'sawtooth', 0.18, pos); }
 };
 
 /* ============================================================================
@@ -1940,7 +1971,7 @@ function claimCrateForUnit(cr, u) {
     if (st.scope) { P.scopeZoom = st.scope; hudAmmoKey = ''; }
     WEAPONS.forEach((w, idx) => { W.res[idx] = w.reserve; });
     P.grenades[P.curThrow] = Math.min(3, P.grenades[P.curThrow] + 1);
-    SFX.crateOpen();
+    SFX.crateOpen({ x: u.x, y: (u.y || 0) + 0.6, z: u.z });
     const parts = [];
     if (st.medkit) parts.push(`+${st.medkit} Medkit`);
     if (st.healthpack) parts.push(`+${st.healthpack} Health Pack`);
@@ -2045,7 +2076,7 @@ function updateUnitHealing(u, dt) {
         u.meds[idx]--;
         u.hp = Math.min(100, u.hp + def.heal);
         if (u === P) {
-          SFX.heal();
+          SFX.heal({ x: u.x, y: (u.y || 0) + 1, z: u.z });
           showToast(`${def.name} APPLIED (+${def.heal} HP)`);
           $('healCastBar').style.display = 'none';
           if (u.meds[u.curMed] <= 0) {
@@ -2117,8 +2148,8 @@ function deployShieldFor(u, customPos = null, customYaw = null, netId = null) {
     mesh: g, glass, frameMat, glassMat, box
   };
   shields.push(sh);
+  SFX.shieldDeploy({ x: sx, y: sy + 0.7, z: sz });
   if (u === P) {
-    SFX.shieldDeploy();
     netBroadcast({ t: 'shield', id: sh.id, x: sx, y: sy, z: sz, yaw });
   }
   return sh;
@@ -2134,7 +2165,7 @@ function damageShield(sh, dmg) {
     scene.remove(sh.mesh);
     const idx = shields.indexOf(sh);
     if (idx !== -1) shields.splice(idx, 1);
-    SFX.shieldBreak();
+    SFX.shieldBreak({ x: sh.x, y: sh.y + 0.8, z: sh.z });
     return true;
   }
   return false;
@@ -2344,7 +2375,7 @@ function detonateThrowable(th) {
   scene.remove(th.mesh);
   const p = th.pos;
   if (th.def.id === 'frag') {
-    SFX.explode();
+    SFX.explode(p);
     spawnImpact(p, 0xf97316, 28);
     for (const u of units) {
       if (!u.alive) continue;
@@ -2364,7 +2395,7 @@ function detonateThrowable(th) {
     spawnImpact(p, 0xf97316, 20);
     createFireZone(p, th.thrower);
   } else if (th.def.id === 'stun') {
-    SFX.flash();
+    SFX.flash(p);
     spawnImpact(p, 0xe0f2fe, 22);
     for (const u of units) {
       if (!u.alive) continue;
@@ -2625,6 +2656,15 @@ function updateEffects(dt) {
       d.m.rotation.x+=dt*7;d.m.rotation.z+=dt*5;
       if(d.t<=0)d.m.visible=false;
     }
+  }
+  for (const d of bloodDrops) {
+    if (d.life <= 0) continue;
+    d.life -= dt;
+    d.vel.y -= CFG.gravity * 0.8 * dt;
+    d.mesh.position.addScaledVector(d.vel, dt);
+    d.vel.multiplyScalar(Math.pow(0.985, dt * 60));
+    d.mesh.material.opacity = 0.9 * Math.max(0, d.life / d.max);
+    if (d.life <= 0) d.mesh.visible = false;
   }
   if(muzzleFX.light){
     muzzleFX.flashT=Math.max(0,muzzleFX.flashT-dt);
@@ -2918,6 +2958,37 @@ function updateCamera() {
    13. TARGET DUMMIES & MULTI-PELLET SHOOTING MECHANICS
 ============================================================================ */
 const dummies = [], dummyMeshes = [];
+const bloodDrops = [];
+const bloodGeo = new THREE.SphereGeometry(0.025, 6, 5);
+const bloodMat = new THREE.MeshBasicMaterial({ color: 0x741018, transparent: true, opacity: 0.92, depthWrite: false });
+function spawnBloodSpray(u, attacker = null, headshot = false) {
+  if (!scene || !u) return;
+  const origin = new THREE.Vector3(u.x, (u.y || 0) + (headshot ? 1.52 : 1.02), u.z);
+  const base = attacker ? new THREE.Vector3(u.x - attacker.x, 0.25, u.z - attacker.z) : new THREE.Vector3(0, 0.3, 1);
+  if (base.lengthSq() < 0.001) base.set(0, 0.2, 1);
+  base.normalize();
+  const count = headshot ? 15 : 9;
+  for (let i = 0; i < count; i++) {
+    let d = bloodDrops.find(q => q.life <= 0);
+    if (!d) {
+      if (bloodDrops.length >= 54) continue;
+      const mesh = new THREE.Mesh(bloodGeo, bloodMat.clone());
+      scene.add(mesh);
+      d = { mesh, vel: new THREE.Vector3(), life: 0, max: 0 };
+      bloodDrops.push(d);
+    }
+    d.mesh.position.copy(origin);
+    const spread = headshot ? 2.7 : 2.0;
+    d.vel.set(base.x * (1.5 + Math.random() * 2.2) + (Math.random() - 0.5) * spread,
+      (headshot ? 1.8 : 1.1) + Math.random() * (headshot ? 3.0 : 2.1),
+      base.z * (1.5 + Math.random() * 2.2) + (Math.random() - 0.5) * spread);
+    d.life = d.max = 0.28 + Math.random() * 0.34;
+    const size = 0.55 + Math.random() * (headshot ? 1.35 : 0.9);
+    d.mesh.scale.set(size, size * (0.8 + Math.random()), size);
+    d.mesh.material.opacity = 0.9;
+    d.mesh.visible = true;
+  }
+}
 function createDummies(mapDef) {
   for (const pt of mapDef.dummies) {
     const x = pt[0], y = pt.length === 3 ? pt[1] : 0, z = pt.length === 3 ? pt[2] : pt[1];
@@ -3035,7 +3106,7 @@ function fireShot(w) {
           netSendDamage(un.peerId, dmg, isHead);
           kill = (un.hp + un.armor) <= dmg;
         } else {
-          kill = damageUnit(un, dmg, P, w.name);
+          kill = damageUnit(un, dmg, P, w.name, isHead);
         }
       } else if (h.object.userData.d) {
         kill = damageDummy(h.object.userData.d, dmg);
@@ -3099,7 +3170,7 @@ function updateWeapon(dt, elapsed) {
     input.reload = false;
     if (W.reloadT <= 0 && W.ammo[i] < w.mag && W.res[i] > 0) {
       W.reloadT = w.reload;
-      SFX.reload();
+      SFX.reload({ x: P.x, y: P.y + 1.1, z: P.z });
     }
   }
   if (W.reloadT > 0) {
@@ -3269,7 +3340,7 @@ function addFeed(text) {
   if (feed.length > 5) feed.shift();
 }
 
-function damageUnit(u, dmg, att, weaponLabel = 'RIFLE') {
+function damageUnit(u, dmg, att, weaponLabel = 'RIFLE', headshot = false) {
   if (!u.alive || u.invuln > 0) return false;
   if (att && u.team === att.team && u !== att) return false;
 
@@ -3280,6 +3351,7 @@ function damageUnit(u, dmg, att, weaponLabel = 'RIFLE') {
     rem -= absorb;
   }
   u.hp -= rem;
+  spawnBloodSpray(u, att, headshot);
   if (u === P) P.hurtT = 0.35;
 
   if (u.hp > 0) return false;
@@ -3809,7 +3881,7 @@ function handleNetMessage(fromId, msg) {
   } else if (msg.t === 'dmg') {
     if (NET.peer && msg.target === NET.peer.id) {
       const killer = NET.remotes.get(fromId) || { name: 'ENEMY', team: P.team === 'A' ? 'B' : 'A', kills: 0 };
-      const killed = damageUnit(P, msg.dmg, killer, 'FIRE');
+      const killed = damageUnit(P, msg.dmg, killer, 'FIRE', !!msg.head);
       if (killed) netBroadcast({ t: 'kill', killer: fromId, victim: NET.peer.id });
     } else if (NET.isHost) {
       netRelay(fromId, msg);
