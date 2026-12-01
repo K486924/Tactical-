@@ -125,6 +125,9 @@
   }
   #bFire.on { background: rgba(239, 68, 68, 0.85); }
   #bShield { border-color: rgba(56, 189, 248, 0.6); }
+  #bThrow { display: none; }
+  #bThrowCycle { display: none; }
+  .editing #bThrow, .editing #bThrowCycle { display: flex !important; }
   #bThrow { border-color: rgba(251, 146, 60, 0.6); }
   #bMed { border-color: rgba(34, 197, 94, 0.7); }
   #bMic { border-color: rgba(239, 68, 68, 0.75); background: rgba(127, 29, 29, 0.65); }
@@ -386,9 +389,8 @@
 <!-- PUBG Mobile Style HUD Layout Editor -->
 <div id="hudEditorBar">
   <strong id="edSelName" style="color:var(--gold)">Tap Control</strong>
-  <div class="ed-ctrl">Size <input type="range" id="edSize" min="0.5" max="2.0" step="0.05" value="1"></div>
-  <div class="ed-ctrl">Opacity <input type="range" id="edOp" min="0.2" max="1.0" step="0.05" value="1"></div>
   <div class="ed-ctrl">Size <span>SMALL</span><input type="range" id="edSize" min="0.5" max="2.0" step="0.05" value="1"><span>LARGE</span></div>
+  <div class="ed-ctrl">Opacity <input type="range" id="edOp" min="0.2" max="1.0" step="0.05" value="1"></div>
   <select id="edPreset">
     <option value="0">Layout 1</option>
     <option value="1">Layout 2</option>
