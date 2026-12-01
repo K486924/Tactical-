@@ -5098,6 +5098,15 @@ function boot() {
   requestAnimationFrame(gameLoop);
 }
 
+
+/* Tactical Ops PWA service worker */
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js', { scope: './' })
+      .catch(err => console.warn('[Tactical Ops] Service worker registration failed:', err));
+  });
+}
+
 boot();
 </script>
 </body>
