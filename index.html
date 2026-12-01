@@ -155,6 +155,21 @@
     position: fixed; left: calc(10px + env(safe-area-inset-left)); top: calc(8px + env(safe-area-inset-top));
     z-index: 9; display: flex; flex-direction: column; gap: 4px; pointer-events: none;
   }
+  #miniMapWrap {
+    position: fixed; left: calc(10px + env(safe-area-inset-left)); top: calc(8px + env(safe-area-inset-top));
+    width: 132px; height: 150px; z-index: 9; pointer-events: none; padding: 5px;
+    border-radius: 11px; background: linear-gradient(145deg,rgba(8,15,23,.88),rgba(12,22,31,.72));
+    border: 1px solid rgba(190,215,226,.28); box-shadow: 0 4px 18px rgba(0,0,0,.32); backdrop-filter: blur(5px);
+  }
+  #miniMapHead { display:flex; align-items:center; justify-content:space-between; padding:0 3px 4px; color:#cbd5e1; font:800 8px/1 monospace; letter-spacing:1.2px; }
+  #miniMapHead span:last-child { color:#fbbf24; }
+  #miniMap { display:block; width:120px; height:120px; border-radius:50%; border:1px solid rgba(226,232,240,.42); background:#18252b; }
+  #topLeftHud { top: calc(166px + env(safe-area-inset-top)); }
+  @media (max-width: 520px) {
+    #miniMapWrap { width:116px; height:132px; padding:4px; }
+    #miniMap { width:106px; height:106px; }
+    #topLeftHud { top: calc(146px + env(safe-area-inset-top)); }
+  }
   #debug {
     font: 10px/1.35 monospace; color: #86efac; background: rgba(10, 15, 22, 0.62);
     padding: 5px 8px; border-radius: 6px; border: 1px solid rgba(134,239,172,0.2); white-space: pre;
@@ -315,6 +330,10 @@
 <div id="toast"></div>
 
 <!-- Top HUD -->
+<div id="miniMapWrap">
+  <div id="miniMapHead"><span>TACTICAL MAP</span><span id="miniMapCompass">N ↑</span></div>
+  <canvas id="miniMap" width="240" height="240" aria-label="Tactical minimap"></canvas>
+</div>
 <div id="topLeftHud">
   <div id="debug"></div>
   <div id="feed"></div>
@@ -1399,6 +1418,99 @@ function addTree(x, z, type = 'palm') {
     crown.scale.set(1.25, 0.72, 1.25);
     ch.group.add(crown);
   }
+}
+
+/* ============================================================================
+   MAP DETAIL PASS — SNIPER OVERWATCH TOWERS & ENVIRONMENTAL DRESSING
+============================================================================ */
+function addSniperTower(x,z,accentMat=MAT.bunkerSteel){
+  const deckY=9.15,half=4.6,dark=MAT.darkConcrete||MAT.concrete;
+  [[-half,-half],[half,-half],[-half,half],[half,half]].forEach(([ox,oz])=>{
+    addBox(x+ox,0,z+oz,0.52,deckY,0.52,accentMat,'metal');
+    const brace=addBox(x+ox*0.52,1,z+oz*0.52,0.22,6.7,0.22,dark,'metal',false);
+    brace.rotation.z=ox*0.045;brace.rotation.x=oz*0.045;
+  });
+  addBox(x,4.2,z,9.6,0.32,9.6,accentMat,'metal');
+  addBox(x,8.85,z,10.4,0.6,10.4,dark,'concrete');
+  addBox(x,deckY,z,10.2,0.35,10.2,accentMat,'metal');
+  addBox(x,9.5,z-half,9.8,0.95,0.28,accentMat,'metal');
+  addBox(x-half,9.5,z,0.28,0.95,9.8,accentMat,'metal');
+  addBox(x,9.5,z+half,9.8,0.95,0.28,accentMat,'metal');
+  for(let i=0;i<16;i++)addBox(x+5.45,i*0.57,z+5.7-i*0.72,2.25,0.42,0.82,accentMat,'metal');
+  addBox(x+6.55,4.7,z,0.16,9.2,0.16,dark,'metal',false);
+  addBox(x+4.35,4.7,z,0.16,9.2,0.16,dark,'metal',false);
+  [[-2.8,-3.8],[0,-3.8],[2.8,-3.8],[-3.8,2.8],[3.8,2.8]].forEach(([ox,oz])=>
+    addBox(x+ox,9.5,z+oz,1.8,0.48,0.72,MAT.woodCrate||dark,'wood',false));
+  addBox(x-3.2,9.5,z+3.2,0.22,2.5,0.22,accentMat,'metal',false);
+  addBox(x-3.2,11.8,z+3.2,1.7,0.16,0.16,accentMat,'metal',false);
+  addBox(x-3.2,10.9,z+3.2,0.16,1.6,0.16,accentMat,'metal',false);
+  const ch=getChunk(x,z);
+  for(const [ox,oz] of [[-4.7,-4.7],[4.7,-4.7],[-4.7,4.7],[4.7,4.7]]){
+    const lamp=new THREE.Mesh(new THREE.BoxGeometry(0.22,0.16,0.22),new THREE.MeshBasicMaterial({color:0xfbbf24}));
+    lamp.position.set(x+ox,10,z+oz);ch.group.add(lamp);
+  }
+}
+function addFieldDetails(x,z,metalMat=MAT.bunkerSteel){
+  const ch=getChunk(x,z);
+  addBox(x-4,0,z,5.2,1.05,0.72,MAT.woodCrate,'wood');
+  addBox(x+4,0,z+2,4,0.9,0.72,metalMat,'metal');
+  const barrelMat=new THREE.MeshLambertMaterial({color:0x59636a});
+  for(let i=0;i<2;i++){
+    const barrel=new THREE.Mesh(new THREE.CylinderGeometry(0.38,0.38,1.05,10),barrelMat);
+    barrel.position.set(x+2.1+i*0.9,0.525,z-3.2);barrel.castShadow=S.quality>=2;ch.group.add(barrel);
+  }
+  addBox(x-6,0,z-5,0.18,4.8,0.18,metalMat,'metal');
+  addBox(x-6,4.4,z-5,2,0.18,0.18,metalMat,'metal',false);
+}
+function addMapDetailPass(def){
+  const sites={
+    mislad:{x:82,z:4,mat:MAT.sandstone,detail:[58,-8]},
+    kaarael:{x:-76,z:72,mat:MAT.bunkerSteel,detail:[-56,48]},
+    silvaneth:{x:78,z:70,mat:MAT.ruinStone,detail:[52,48]},
+    inhod:{x:-78,z:-72,mat:MAT.bunkerSteel,detail:[-54,-48]},
+    valkyr:{x:76,z:72,mat:MAT.steelCatwalk,detail:[52,48]}
+  };
+  const site=sites[def.id];if(!site)return;
+  addSniperTower(site.x,site.z,site.mat||MAT.bunkerSteel);
+  addFieldDetails(site.detail[0],site.detail[1],site.mat||MAT.bunkerSteel);
+}
+/* ============================================================================
+   COMPACT TACTICAL MINIMAP — NORTH-UP, PLAYER-CENTRED
+============================================================================ */
+let miniMapCtx=null,miniMapTimer=0;
+function drawTacticalMinimap(dt=0){
+  const canvas=$('miniMap');if(!canvas||!P||!curMap)return;
+  miniMapTimer+=dt;if(miniMapTimer<0.09)return;miniMapTimer=0;
+  const ctx=miniMapCtx||(miniMapCtx=canvas.getContext('2d'));if(!ctx)return;
+  const w=canvas.width,h=canvas.height,cx=w/2,cy=h/2,range=105,scale=(w*0.46)/range;
+  ctx.clearRect(0,0,w,h);ctx.save();ctx.beginPath();ctx.arc(cx,cy,112,0,Math.PI*2);ctx.clip();
+  ctx.fillStyle='#26383a';ctx.fillRect(0,0,w,h);
+  ctx.strokeStyle='rgba(190,215,205,.12)';ctx.lineWidth=1;
+  for(let r=35;r<=105;r+=35){ctx.beginPath();ctx.arc(cx,cy,r*scale,0,Math.PI*2);ctx.stroke();}
+  ctx.beginPath();ctx.moveTo(cx,0);ctx.lineTo(cx,h);ctx.moveTo(0,cy);ctx.lineTo(w,cy);ctx.stroke();
+  ctx.fillStyle='rgba(190,199,190,.32)';
+  for(const b of boxes){
+    const bx=(b.min.x+b.max.x)*0.5-P.x,bz=(b.min.z+b.max.z)*0.5-P.z;
+    if(Math.abs(bx)>range||Math.abs(bz)>range)continue;
+    const bw=Math.max(2,(b.max.x-b.min.x)*scale),bh=Math.max(2,(b.max.z-b.min.z)*scale);
+    ctx.fillRect(cx+bx*scale-bw/2,cy+bz*scale-bh/2,bw,bh);
+  }
+  for(const cr of crates){
+    const dx=cr.x-P.x,dz=cr.z-P.z;if(dx*dx+dz*dz>range*range)continue;
+    ctx.fillStyle=cr.cd>0?'rgba(148,163,184,.45)':'#fbbf24';ctx.fillRect(cx+dx*scale-3,cy+dz*scale-3,6,6);
+  }
+  for(const u of units){
+    if(!u||u===P||!u.alive)continue;
+    const dx=(u.x||0)-P.x,dz=(u.z||0)-P.z,d2=dx*dx+dz*dz;if(d2>range*range)continue;
+    if(u.team===P.team){ctx.fillStyle='#38bdf8';ctx.beginPath();ctx.arc(cx+dx*scale,cy+dz*scale,4,0,Math.PI*2);ctx.fill();}
+    else if(d2<28*28){ctx.fillStyle='#fb5555';ctx.beginPath();ctx.arc(cx+dx*scale,cy+dz*scale,4,0,Math.PI*2);ctx.fill();}
+  }
+  ctx.save();ctx.translate(cx,cy);ctx.rotate(P.yaw);
+  ctx.fillStyle='#f8fafc';ctx.strokeStyle='#fbbf24';ctx.lineWidth=2;
+  ctx.beginPath();ctx.moveTo(0,-10);ctx.lineTo(7,8);ctx.lineTo(0,5);ctx.lineTo(-7,8);ctx.closePath();ctx.fill();ctx.stroke();
+  ctx.restore();ctx.restore();
+  ctx.strokeStyle='rgba(226,232,240,.65)';ctx.lineWidth=2;ctx.beginPath();ctx.arc(cx,cy,112,0,Math.PI*2);ctx.stroke();
+  $('miniMapCompass').textContent=String(Math.round(((-P.yaw*180/Math.PI)%360+360)%360))+'°';
 }
 
 /* ============================================================================
@@ -3948,6 +4060,7 @@ function loadMap(def) {
   scene.add(floorMesh);
 
   def.build();
+  addMapDetailPass(def);
   spawnCratesForMap(def);
   createDummies(def);
   updateSpatialChunks(P.x, P.z);
@@ -4835,6 +4948,7 @@ function gameLoop(ts) {
     updateEffects(dt);
     updateDummies(dt);
     updateMatchAndHud(dt);
+    drawTacticalMinimap(dt);
     updateProximityVoice();
 
     if (NET.peer && NET.conns.size > 0) {
@@ -4874,6 +4988,7 @@ function boot() {
   createScene();
   applySettings();
   loadMap(MAPS[0]);
+  drawTacticalMinimap(1);
   refreshProfileUI();
   placeUnit(P, 0);
   initInput();
