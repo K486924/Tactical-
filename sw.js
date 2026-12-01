@@ -6,11 +6,26 @@ const APP_SHELL = [
   './manifest.json',
   './tactical-ops-icon.svg'
 ];
+const CORE_LIBRARIES = [
+  'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js',
+  'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js'
+];
 
 self.addEventListener('install', event => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then(cache => cache.addAll(APP_SHELL))
+      .then(async cache => {
+        await cache.addAll(APP_SHELL);
+        // Pre-cache the game's runtime libraries when their CDN permits CORS.
+        await Promise.all(CORE_LIBRARIES.map(async url => {
+          try {
+            const response = await fetch(url, { mode: 'cors', credentials: 'omit' });
+            if (response.ok && response.type !== 'opaque') await cache.put(url, response);
+          } catch (error) {
+            // The app shell can still install; the library can be cached on first online use.
+          }
+        }));
+      })
       .then(() => self.skipWaiting())
   );
 });
