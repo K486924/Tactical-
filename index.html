@@ -2425,8 +2425,8 @@ function createEffects() {
   }
   const shellGeo=new THREE.CylinderGeometry(0.012,0.012,0.075,7);
   shellGeo.rotateX(Math.PI/2);
-  const shellMat=new THREE.MeshStandardMaterial({color:0xc69a42,metalness:0.72,roughness:0.28});
   for(let i=0;i<14;i++){
+    const shellMat=new THREE.MeshStandardMaterial({color:0xc69a42,metalness:0.72,roughness:0.28,transparent:true,opacity:1});
     const m=new THREE.Mesh(shellGeo,shellMat);m.visible=false;scene.add(m);
     muzzleFX.shells.push({mesh:m,vel:new THREE.Vector3(),spin:new THREE.Vector3(),life:0,bounces:0});
   }
@@ -2467,6 +2467,9 @@ function spawnShellCasing(pos,w) {
   const right=new THREE.Vector3(1,0,0).applyQuaternion(camera.quaternion).normalize();
   const up=new THREE.Vector3(0,1,0).applyQuaternion(camera.quaternion).normalize();
   c.mesh.position.copy(pos).addScaledVector(right,0.09).addScaledVector(up,0.025);
+  c.mesh.material.color.setHex(w.id==='shotgun'?0x9f3030:0xc69a42);
+  c.mesh.material.opacity=1;
+  c.mesh.scale.set(1,w.id==='shotgun'?1.16:1,1);
   const eject=w.id==='shotgun'?2.8:w.id==='sniper'?2.1:2.5;
   c.vel.copy(right).multiplyScalar(eject+Math.random()*0.8).addScaledVector(up,1.0+Math.random()*0.8);
   c.vel.z+= (Math.random()-.5)*0.7;
@@ -2539,8 +2542,8 @@ function updateEffects(dt) {
       if(c.bounces<1&&Math.abs(c.vel.y)>0.55){c.vel.y=Math.abs(c.vel.y)*0.28;c.vel.x*=0.62;c.vel.z*=0.62;c.bounces++;}
       else{c.vel.y=0;c.vel.x*=Math.pow(0.04,dt);c.vel.z*=Math.pow(0.04,dt);}
     }
-    if(c.life<0.65)c.mesh.material.transparent=true;
-    if(c.life<=0){c.mesh.visible=false;c.mesh.material.transparent=false;}
+    c.mesh.material.opacity=c.life<0.65?Math.max(0,c.life/0.65):1;
+    if(c.life<=0){c.mesh.visible=false;c.mesh.material.opacity=1;}
   }
 }
 
