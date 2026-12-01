@@ -353,7 +353,7 @@
 <div class="hudel btn-round" id="bMed">MEDKIT<span style="font-size:8px;color:#4ade80">[H] x1</span></div>
 <div class="hudel btn-pill" id="bMedCycle">MED TYPE</div>
 <div class="hudel btn-round" id="bMic">MIC OFF<span style="font-size:8px;color:#fca5a5">[B] TAP/HOLD</span></div>
-<div class="hudel btn-pill" id="bWeapon">M4-TAC</div>
+<div class="hudel btn-pill" id="bWeapon"><svg class="gun-silhouette" viewBox="0 0 56 18" aria-hidden="true"><path d="M4 9h10l4-3h12l3 3h9v3h-8l-3 3H19l-4-2H9v-2H4z" fill="currentColor"/></svg><span>M4-TAC</span></div>
 <div class="hudel btn-pill" id="bView">FPS</div>
 
 <!-- PUBG Mobile Style HUD Layout Editor -->
@@ -2546,7 +2546,8 @@ function syncStanceButtons() {
 }
 
 function updatePlayer(dt) {
-  const zoomFactor = CFG.fov / Math.max(5, camera.fov);
+  const sensitivityFov = scoped ? W.scopeFov : camera.fov;
+  const zoomFactor = CFG.fov / Math.max(5, sensitivityFov);
   const sc = 1 / Math.pow(zoomFactor, 0.6);
   const stunTurn = P.stunT > 0 ? 0.45 : 1.0;
   P.yaw -= input.lookDX * sc * stunTurn;
@@ -3741,10 +3742,10 @@ function createScene() {
   camera = new THREE.PerspectiveCamera(CFG.fov, 1, 0.05, 260);
   camera.rotation.order = 'YXZ';
   scopeTarget = new THREE.WebGLRenderTarget(512, 512, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, format: THREE.RGBAFormat, depthBuffer: true });
-  scopeLensMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 2.0), new THREE.ShaderMaterial({
+  scopeLensMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.0), new THREE.ShaderMaterial({
     uniforms: { scopeMap: { value: scopeTarget.texture } }, transparent: true, depthTest: false, depthWrite: false,
     vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
-    fragmentShader: 'uniform sampler2D scopeMap; varying vec2 vUv; void main(){ vec2 p=vUv-vec2(0.5); if(length(p)>0.48) discard; gl_FragColor=texture2D(scopeMap,vUv); }'
+    fragmentShader: 'uniform sampler2D scopeMap; varying vec2 vUv; void main(){ vec2 p=vUv-vec2(0.5); if(length(p)>0.29) discard; gl_FragColor=texture2D(scopeMap,vUv); }'
   }));
   scopeLensMesh.position.set(0, 0, -0.52);
   scopeLensMesh.renderOrder = 999;
@@ -3863,6 +3864,10 @@ function resizeGame() {
   if (!renderer || !camera) return;
   const w = innerWidth, h = innerHeight;
   if (scopeTarget) { const size = Math.max(256, Math.min(768, Math.round(Math.min(w, h) * 0.8))); scopeTarget.setSize(size, size); }
+  if (scopeLensMesh) {
+    const lensH = 2 * 0.52 * Math.tan(THREE.MathUtils.degToRad(CFG.fov / 2));
+    scopeLensMesh.scale.set(lensH * (w / h), lensH, 1);
+  }
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, CFG.maxPixelRatio));
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
