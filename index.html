@@ -301,6 +301,7 @@
   }
   .ed-ctrl { display: flex; align-items: center; gap: 4px; }
   .editing .hudel { outline: 2px dashed rgba(255, 255, 255, 0.75); cursor: grab; pointer-events: auto !important; }
+  .editing #miniMapWrap { pointer-events: auto !important; }
   .editing .hudel.sel { outline: 2.5px solid var(--gold); box-shadow: 0 0 14px rgba(245, 166, 35, 0.65); }
   .editing #bPause, .editing #lobbyScreen, .editing #settingsModal { display: none !important; }
 
@@ -337,7 +338,7 @@
 <div id="toast"></div>
 
 <!-- Top HUD -->
-<div id="miniMapWrap">
+<div class="hudel" id="miniMapWrap">
   <div id="miniMapHead"><span>TACTICAL MAP</span><span id="miniMapCompass">N ↑</span></div>
   <canvas id="miniMap" width="240" height="240" aria-label="Tactical minimap"></canvas>
 </div>
@@ -387,8 +388,7 @@
   <strong id="edSelName" style="color:var(--gold)">Tap Control</strong>
   <div class="ed-ctrl">Size <input type="range" id="edSize" min="0.5" max="2.0" step="0.05" value="1"></div>
   <div class="ed-ctrl">Opacity <input type="range" id="edOp" min="0.2" max="1.0" step="0.05" value="1"></div>
-  <div class="ed-ctrl">Angle <input type="range" id="edRot" min="-180" max="180" step="5" value="0"><span id="edRotVal">0°</span></div>
-  <button class="btn-sec" id="edFlip">Flip Orient</button>
+  <div class="ed-ctrl">Size <span>SMALL</span><input type="range" id="edSize" min="0.5" max="2.0" step="0.05" value="1"><span>LARGE</span></div>
   <select id="edPreset">
     <option value="0">Layout 1</option>
     <option value="1">Layout 2</option>
@@ -2334,7 +2334,7 @@ function updateFireZoneVisuals(zone, dt, elapsed) {
 
 function createTrajectoryPreview() {
   const pts = [];
-  for (let i = 0; i < 24; i++) pts.push(new THREE.Vector3());
+  for (let i = 0; i < 72; i++) pts.push(new THREE.Vector3());
   const geo = new THREE.BufferGeometry().setFromPoints(pts);
   trajLine = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0xf5a623, transparent: true, opacity: 0.75 }));
   trajLine.frustumCulled = false;
@@ -2343,23 +2343,55 @@ function createTrajectoryPreview() {
 }
 
 function getThrowVelocity(yaw, pitch) {
-  const cp = Math.cos(pitch);
-  const speed = 17.5;
-  return new THREE.Vector3(-Math.sin(yaw) * cp * speed, Math.sin(pitch) * speed + 4.8, -Math.cos(yaw) * cp * speed);
+  // The operator's aim pitch is the launch angle: aim down for a flat/low toss, up for a high arc.
+  const angle = clamp(pitch, -0.45, 1.05);
+  const speed = 18.5;
+  const cp = Math.cos(angle);
+  return new THREE.Vector3(-Math.sin(yaw) * cp * speed, Math.sin(angle) * speed, -Math.cos(yaw) * cp * speed);
+}
+
+let heldThrowableMesh = null;
+function updateThrowableHud() {
+  const available = !!(P.grenades && P.grenades[P.curThrow] > 0);
+  $('bThrow').style.display = available ? 'flex' : 'none';
+  $('bThrowCycle').style.display = input.aimThrow && available ? 'flex' : 'none';
+  $('bThrow').innerHTML = input.aimThrow
+    ? 'THROW<span style="font-size:8px;color:#fde68a">TAP AGAIN</span>'
+    : `${(THROW_TYPES[P.curThrow] || THROW_TYPES[0]).name}<span style="font-size:8px;color:#fb923c">x${P.grenades[P.curThrow] || 0}</span>`;
 }
 
 function updateTrajectoryPreview() {
   if (!trajLine) return;
-  if (!input.aimThrow || !P.alive) { trajLine.visible = false; return; }
-  trajLine.visible = true;
-  const pos = new THREE.Vector3(P.x, P.y + P.h - 0.2, P.z);
-  const vel = getThrowVelocity(P.yaw, P.pitch);
-  const arr = trajLine.geometry.attributes.position;
-  for (let i = 0; i < 24; i++) {
-    arr.setXYZ(i, pos.x, pos.y, pos.z);
-    vel.y -= CFG.gravity * 0.055;
-    pos.addScaledVector(vel, 0.055);
+  updateThrowableHud();
+  if (!input.aimThrow || !P.alive) {
+    trajLine.visible = false;
+    if (heldThrowableMesh) heldThrowableMesh.visible = false;
+    return;
   }
+  trajLine.visible = true;
+  const origin = new THREE.Vector3(P.x, P.y + P.h - 0.22, P.z);
+  const vel = getThrowVelocity(P.yaw, P.pitch);
+  if (!heldThrowableMesh) {
+    const def = THROW_TYPES[P.curThrow] || THROW_TYPES[0];
+    heldThrowableMesh = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 10), new THREE.MeshStandardMaterial({ color: def.color, roughness: 0.72, metalness: 0.12 }));
+    scene.add(heldThrowableMesh);
+  }
+  heldThrowableMesh.material.color.set((THROW_TYPES[P.curThrow] || THROW_TYPES[0]).color);
+  heldThrowableMesh.position.copy(origin).add(new THREE.Vector3(-Math.sin(P.yaw) * 0.38, -0.12, -Math.cos(P.yaw) * 0.38));
+  heldThrowableMesh.visible = true;
+
+  const arr = trajLine.geometry.attributes.position;
+  const step = 0.045;
+  let activePoints = 0;
+  for (let i = 0; i < arr.count; i++) {
+    arr.setXYZ(i, origin.x, origin.y, origin.z);
+    activePoints = i + 1;
+    const floorY = getFloorY(origin.x, origin.z) + 0.16;
+    if (i > 2 && origin.y <= floorY) break;
+    vel.y -= CFG.gravity * step;
+    origin.addScaledVector(vel, step);
+  }
+  for (let i = activePoints; i < arr.count; i++) arr.setXYZ(i, origin.x, origin.y, origin.z);
   arr.needsUpdate = true;
 }
 
@@ -4388,17 +4420,17 @@ function initInput() {
   bThrow.addEventListener('pointerdown', e => {
     if (editing || !P.alive) return;
     e.preventDefault(); e.stopPropagation();
-    if (P.grenades[P.curThrow] <= 0) { showToast('No throwables left!'); return; }
-    bThrow.setPointerCapture(e.pointerId);
-    input.aimThrow = true;
+    if (!input.aimThrow) {
+      if (P.grenades[P.curThrow] <= 0) { showToast('No throwables left!'); return; }
+      input.aimThrow = true;
+      updateThrowableHud();
+      showToast('AIM THROW — drag to adjust direction, tap THROW again to release');
+    } else {
+      input.aimThrow = false;
+      executeThrow();
+      updateThrowableHud();
+    }
   });
-  const throwRelease = () => {
-    if (!input.aimThrow) return;
-    input.aimThrow = false;
-    executeThrow();
-  };
-  bThrow.addEventListener('pointerup', throwRelease);
-  bThrow.addEventListener('pointercancel', throwRelease);
 
   document.addEventListener('mousedown', e => {
     if (document.pointerLockElement !== $('game') || editing || lobbyOpen) return;
@@ -4439,7 +4471,8 @@ function initInput() {
       showToast(`Medical: ${MED_TYPES[P.curMed].name} (x${P.meds[P.curMed]})`);
     }
     else if (c === 'KeyT' && !e.repeat) {
-      if (P.grenades[P.curThrow] > 0) input.aimThrow = true;
+      if (input.aimThrow) { input.aimThrow = false; executeThrow(); }
+      else if (P.grenades[P.curThrow] > 0) input.aimThrow = true;
       else showToast('Out of throwables!');
     }
     else if (c === 'KeyY' && !e.repeat) {
@@ -4460,10 +4493,7 @@ function initInput() {
     else if (c === 'KeyA') keys.a = 0;
     else if (c === 'KeyD') keys.d = 0;
     else if (c === 'ShiftLeft' || c === 'ShiftRight') keys.shift = 0;
-    else if (c === 'KeyT' && input.aimThrow) {
-      input.aimThrow = false;
-      executeThrow();
-    } else if (c === 'KeyB') {
+    else if (c === 'KeyB') {
       onMicButtonUp(null);
     }
   });
@@ -4484,11 +4514,12 @@ function executeThrow() {
    18. PUBG MOBILE-STYLE HUD EDITOR (POSITION, SIZE, OPACITY & ORIENTATION)
 ============================================================================ */
 const HUD_IDS = [
-  'hudVitals', 'hudWeapon', 'bFire', 'bAds', 'bJump', 'bCrouch', 'bProne',
+  'miniMapWrap', 'hudVitals', 'hudWeapon', 'bFire', 'bAds', 'bJump', 'bCrouch', 'bProne',
   'bSprint', 'bPeekL', 'bPeekR', 'bReload', 'bShield', 'bThrow', 'bThrowCycle',
   'bLoot', 'bMed', 'bMedCycle', 'bMic', 'bWeapon', 'bView'
 ];
 const HUD_DEFAULT = {
+  miniMapWrap: { x: 0.09, y: 0.12, s: 1, o: 1, r: 0 },
   hudVitals:   { x: 0.50, y: 0.94, s: 1, o: 1, r: 0 },
   hudWeapon:   { x: 0.50, y: 0.85, s: 1, o: 1, r: 0 },
   bFire:       { x: 0.90, y: 0.58, s: 1, o: 1, r: 0 },
@@ -4558,7 +4589,7 @@ function applyHudEl(id) {
   if (!el || !h) return;
   el.style.left = (h.x * 100) + '%';
   el.style.top = (h.y * 100) + '%';
-  el.style.transform = `translate(-50%, -50%) scale(${h.s}) rotate(${h.r || 0}deg)`;
+  el.style.transform = `translate(-50%, -50%) scale(${h.s})`;
   el.style.opacity = h.o;
 }
 
@@ -4590,8 +4621,6 @@ function selectHudControl(id) {
     $('edSelName').textContent = id.replace(/^b|^hud/, '').toUpperCase();
     $('edSize').value = h.s;
     $('edOp').value = h.o;
-    $('edRot').value = h.r || 0;
-    $('edRotVal').textContent = `${h.r || 0}°`;
   } else {
     $('edSelName').textContent = 'Tap Control';
   }
@@ -4674,23 +4703,6 @@ function initEditorAndSettings() {  $('bPause').addEventListener('click', () => 
     applyHudEl(selHudId);
   });
   $('edOp').addEventListener('change', saveSettings);
-  $('edRot').addEventListener('input', e => {
-    if (!selHudId) return;
-    const deg = +e.target.value;
-    currentHudMap()[selHudId].r = deg;
-    $('edRotVal').textContent = `${deg}°`;
-    applyHudEl(selHudId);
-  });
-  $('edRot').addEventListener('change', saveSettings);
-  $('edFlip').addEventListener('click', () => {
-    if (!selHudId) { showToast('Select a control first'); return; }
-    const h = currentHudMap()[selHudId];
-    h.r = ((h.r || 0) + 90) % 360;
-    if (h.r > 180) h.r -= 360;
-    $('edRot').value = h.r;
-    $('edRotVal').textContent = `${h.r}°`;
-    applyHudEl(selHudId);
-  });
   $('edPreset').addEventListener('change', e => {
     S.preset = +e.target.value;
     applyAllHud();
