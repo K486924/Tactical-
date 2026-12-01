@@ -661,13 +661,89 @@ const SFX = {
     src.connect(flt); flt.connect(g); g.connect(this.ctx.destination);
     src.start(t);
   },
-  shoot(wId) {
-    if (wId === 'sniper') { this.playNoise(0.28, 2200, 0.35); this.playTone(180, 38, 0.24, 'sawtooth', 0.25); }
-    else if (wId === 'shotgun') { this.playNoise(0.24, 1500, 0.36); this.playTone(135, 32, 0.2, 'sawtooth', 0.26); }
-    else if (wId === 'smg') { this.playNoise(0.07, 3100, 0.17); this.playTone(320, 95, 0.06, 'triangle', 0.12); }
-    else if (wId === 'dmr') { this.playNoise(0.18, 2100, 0.28); this.playTone(210, 48, 0.16, 'sawtooth', 0.2); }
-    else if (wId === 'lmg') { this.playNoise(0.12, 1800, 0.24); this.playTone(150, 50, 0.1, 'square', 0.14); }
-    else { this.playNoise(0.1, 2400, 0.2); this.playTone(210, 60, 0.08, 'triangle', 0.14); }
+  shoot(wId, worldPos = null) {
+    if (!this.enabled) return;
+    this.init();
+    const ctx = this.ctx;
+    if (!ctx) return;
+
+    // Weapon-specific character; all three acoustic phases remain independent.
+    const profile = {
+      sniper:  { body: 155, low: 0.34, crack: 0.34, tail: 0.23, duration: 0.46, click: 0.20 },
+      shotgun: { body: 125, low: 0.38, crack: 0.32, tail: 0.24, duration: 0.42, click: 0.18 },
+      smg:     { body: 245, low: 0.17, crack: 0.22, tail: 0.10, duration: 0.27, click: 0.13 },
+      dmr:     { body: 185, low: 0.29, crack: 0.30, tail: 0.18, duration: 0.38, click: 0.17 },
+      lmg:     { body: 145, low: 0.25, crack: 0.25, tail: 0.15, duration: 0.34, click: 0.15 }
+    }[wId] || { body: 190, low: 0.22, crack: 0.26, tail: 0.15, duration: 0.32, click: 0.15 };
+
+    let distance = 0, pan = 0;
+    if (worldPos && camera) {
+      const dx = worldPos.x - camera.position.x;
+      const dy = worldPos.y - camera.position.y;
+      const dz = worldPos.z - camera.position.z;
+      distance = Math.sqrt(dx*dx + dy*dy + dz*dz);
+      const rightX = camera.matrixWorld.elements[0], rightZ = camera.matrixWorld.elements[2];
+      pan = clamp((dx * rightX + dz * rightZ) / Math.max(1, distance), -1, 1);
+    }
+    const attenuation = 1 / (1 + distance * 0.035 + distance * distance * 0.0012);
+    const propagation = Math.min(0.35, distance / 343);
+    const now = ctx.currentTime + propagation;
+    const variation = 0.9 + Math.random() * 0.2;
+    const pitch = 0.95 + Math.random() * 0.10;
+    const farCutoff = Math.max(650, 15000 / (1 + distance * 0.075));
+
+    const makeBus = (cutoff, type = 'lowpass') => {
+      const filter = ctx.createBiquadFilter();
+      filter.type = type;
+      filter.frequency.setValueAtTime(Math.min(cutoff, farCutoff), now);
+      const panner = ctx.createStereoPanner();
+      panner.pan.setValueAtTime(pan, now);
+      const gain = ctx.createGain();
+      gain.gain.value = attenuation;
+      filter.connect(panner); panner.connect(gain); gain.connect(ctx.destination);
+      return { filter, panner, gain };
+    };
+    const noise = (duration, filterType, cutoff, peak, attack, decay, startAt, panBus = true) => {
+      const len = Math.max(1, Math.floor(ctx.sampleRate * duration));
+      const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = (Math.random()*2-1) * (0.72 + Math.random()*0.28);
+      const src = ctx.createBufferSource(); src.buffer = buffer;
+      const bus = makeBus(cutoff, filterType);
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0.0001, startAt);
+      env.gain.linearRampToValueAtTime(peak * variation, startAt + attack);
+      env.gain.exponentialRampToValueAtTime(0.0001, startAt + decay);
+      src.connect(bus.filter); bus.gain.gain.setValueAtTime(attenuation, startAt);
+      bus.filter.connect(env); env.connect(bus.panner);
+      src.start(startAt); src.stop(startAt + duration);
+      src.onended = () => { try { src.disconnect(); bus.filter.disconnect(); env.disconnect(); bus.panner.disconnect(); bus.gain.disconnect(); } catch(e){} };
+    };
+
+    // CRACK: a 12 ms high-passed transient.
+    noise(0.022, 'highpass', 3400, profile.crack, 0.001, 0.014, now);
+
+    // BODY: low-frequency muzzle-pressure sweep plus filtered broadband blast.
+    {
+      const osc = ctx.createOscillator();
+      const bus = makeBus(1150);
+      const env = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(profile.body * pitch, now + 0.012);
+      osc.frequency.exponentialRampToValueAtTime(38 * pitch, now + 0.095);
+      env.gain.setValueAtTime(0.0001, now + 0.012);
+      env.gain.linearRampToValueAtTime(profile.low * variation, now + 0.019);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + 0.105);
+      osc.connect(bus.filter); bus.filter.connect(env); env.connect(bus.panner);
+      osc.start(now + 0.012); osc.stop(now + 0.11);
+      noise(0.105, 'lowpass', 1050, profile.low * 0.68, 0.004, 0.075, now + 0.015);
+    }
+
+    // TAIL: longer, darker outdoor/room decay.
+    noise(profile.duration, 'lowpass', 2100, profile.tail, 0.012, profile.duration * 0.88, now + 0.075);
+
+    // Bolt / shell casing tick, separated from the muzzle report.
+    noise(0.035, 'highpass', 5200, profile.click, 0.001, 0.026, now + profile.duration * 0.78);
   },
   hit() { this.playTone(1200, 1800, 0.05, 'sine', 0.15); },
   reload() { this.playTone(520, 780, 0.08, 'triangle', 0.12); },
@@ -2628,7 +2704,7 @@ const rc = new THREE.Raycaster();
 
 function fireShot(w) {
   camera.updateMatrixWorld(true);
-  SFX.shoot(w.id);
+  SFX.shoot(w.id, _mzPos);
 
   let sp = lerp(w.spreadHip, w.spreadAds, W.adsK);
   if (P.moving || !P.grounded) sp *= 1.55;
@@ -2729,6 +2805,7 @@ function fireShot(w) {
     setTimeout(() => { if (muzzleMesh) muzzleMesh.visible = false; }, 40);
   }
 
+  if (NET.peer && NET.conns.size) netBroadcast({ t: 'shotSfx', w: w.id, x: _mzPos.x, y: _mzPos.y, z: _mzPos.z });
   W.rec = Math.min(0.28, W.rec + w.kick * (1 - 0.42 * W.adsK));
   P.yaw += (Math.random() - 0.5) * w.kickYaw * 2;
   W.kick = Math.min(0.11, W.kick * 2.5 + 0.022);
@@ -3446,6 +3523,9 @@ function handleNetMessage(fromId, msg) {
     $('selMap').value = msg.map;
     startMatch({ map: msg.map, enemy: 0, ally: 0, time: msg.time || 5, score: msg.score || 40, mp: true });
     $('lobbyScreen').style.display = 'none';
+  } else if (msg.t === 'shotSfx') {
+    if (NET.isHost) netRelay(fromId, msg);
+    if (Number.isFinite(msg.x) && Number.isFinite(msg.y) && Number.isFinite(msg.z)) SFX.shoot(msg.w, { x: msg.x, y: msg.y, z: msg.z });
   } else if (msg.t === 'state') {
     updateRemotePlayer(fromId, msg);
     if (NET.isHost) netRelay(fromId, msg);
