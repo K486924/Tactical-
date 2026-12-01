@@ -1,0 +1,25 @@
+{
+  "name": "Tactical Ops",
+  "short_name": "Tactical Ops",
+  "description": "Tactical Ops — mobile-first 3D FPS/TPS military shooter.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0a0d12",
+  "theme_color": "#0a0d12",
+  "lang": "en",
+  "categories": [
+    "games",
+    "entertainment"
+  ],
+  "icons": [
+    {
+      "src": "./tactical-ops-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
