@@ -85,6 +85,10 @@
   #scope::before, #scope::after { content: ""; position: absolute; background: rgba(20, 25, 30, 0.9); }
   #scope::before { left: 0; right: 0; top: 50%; height: 1px; }
   #scope::after { top: 0; bottom: 0; left: 50%; width: 1px; }
+  #scopeInfo { position:absolute; left:50%; bottom:8%; transform:translateX(-50%); color:#dbeafe; font:900 12px/1 monospace; letter-spacing:2px; text-shadow:0 1px 4px #000; white-space:nowrap; }
+  .gun-silhouette { display:inline-block; width:30px; height:12px; vertical-align:-1px; margin-right:6px; opacity:.92; }
+  #bWeapon .gun-silhouette { width:34px; height:13px; }
+  .optic-tag { display:inline-block; margin-left:7px; color:#fbbf24; font:800 10px monospace; }
 
   /* Screen Overlays (Damage, Stun Flash) */
   #dmg {
@@ -301,7 +305,7 @@
   <div class="ch-line" id="ch-right"></div>
   <div class="ch-line" id="ch-dot"></div>
 </div>
-<div id="scope"></div>
+<div id="scope"><div id="scopeInfo">3× SNIPER OPTIC</div></div>
 <div id="hit"></div>
 <div id="dmg"></div>
 <div id="flashOverlay"></div>
@@ -943,6 +947,7 @@ const SURFACE_DEBRIS = {
    5. SPATIAL CHUNK LOADING MANAGER & WORLD GEOMETRY SYSTEM
 ============================================================================ */
 let renderer, scene, camera, viewGunGroup, muzzleMesh;
+let scopeTarget = null, scopeLensMesh = null;
 let playerMesh, playerRig, bodyMesh, headMesh, vestMesh, tpsGunMesh;
 
 /* ============================================================================
@@ -1749,6 +1754,7 @@ const CRATE_STOCK_TIERS = [
   { label: 'HEALTH PACK + BANDAGES', medkit: 0, healthpack: 2, bandage: 3, armor: 50, hex: 0x22c55e },
   { label: 'FIELD BANDAGE + AMMO', medkit: 0, healthpack: 1, bandage: 4, armor: 50, hex: 0x38bdf8 }
 ];
+const SCOPE_LOOT = [3, 4, 6, 8];
 
 const crates = [];
 
@@ -1787,7 +1793,8 @@ function spawnCratesForMap(mapDef) {
       group: g, crossGrp, crossMat, ring, lid,
       cd: 0, maxCd: 14,
       tierIdx: idx % CRATE_STOCK_TIERS.length,
-      stock: { ...tier }
+      scopeIdx: idx % SCOPE_LOOT.length,
+      stock: { ...tier, scope: SCOPE_LOOT[idx % SCOPE_LOOT.length] }
     });
   });
 }
@@ -1795,7 +1802,8 @@ function spawnCratesForMap(mapDef) {
 function refillCrateStock(cr) {
   cr.tierIdx = (cr.tierIdx + 1) % CRATE_STOCK_TIERS.length;
   const tier = CRATE_STOCK_TIERS[cr.tierIdx];
-  cr.stock = { ...tier };
+  cr.scopeIdx = (cr.scopeIdx + 1) % SCOPE_LOOT.length;
+  cr.stock = { ...tier, scope: SCOPE_LOOT[cr.scopeIdx] };
   cr.cd = 0;
   cr.crossGrp.visible = true;
   cr.crossMat.color.setHex(tier.hex);
@@ -1817,6 +1825,7 @@ function claimCrateForUnit(cr, u) {
   }
 
   if (u === P) {
+    if (st.scope) P.scopeZoom = st.scope;
     WEAPONS.forEach((w, idx) => { W.res[idx] = w.reserve; });
     P.grenades[P.curThrow] = Math.min(3, P.grenades[P.curThrow] + 1);
     SFX.crateOpen();
@@ -1825,6 +1834,7 @@ function claimCrateForUnit(cr, u) {
     if (st.healthpack) parts.push(`+${st.healthpack} Health Pack`);
     if (st.bandage) parts.push(`+${st.bandage} Bandages`);
     parts.push(`+${st.armor} AP & Ammo`);
+    if (st.scope) parts.push(`◉ ${st.scope}× SNIPER SCOPE (DLQ-50 ONLY)`);
     showToast(`CRATE LOOTED: ${parts.join(', ')}`);
     if (P.meds[P.curMed] <= 0) {
       for (let m = 0; m < 3; m++) if (P.meds[m] > 0) { P.curMed = m; break; }
@@ -1869,7 +1879,7 @@ function updateCrates(dt, elapsed) {
   const lootBtn = $('bLoot');
   if (nearReady && nearReady.cd === 0) {
     prompt.style.display = 'block';
-    prompt.textContent = `TAP LOOT / [F]: ${nearReady.stock.label}`;
+    prompt.textContent = `TAP LOOT / [F]: ${nearReady.stock.label} · ◉ ${nearReady.stock.scope}× SCOPE`;
     if (lootBtn) lootBtn.classList.add('on');
   } else {
     prompt.style.display = 'none';
@@ -2325,16 +2335,30 @@ const WEAPONS = [
   { id: 'dmr', name: 'MK14-EBR', cls: 'DMR', mag: 15, reserve: 90, rpm: 240, auto: false, pellets: 1, dmg: 48, headMul: 2.1, shieldMul: 1.5, reload: 2.1, range: 210,
     spreadHip: 0.042, spreadAds: 0.0012, kick: 0.025, kickYaw: 0.007, adsFov: 36, scope: false, color: 0x785b3a, barrelLen: 0.46, optRange: 70 }
 ];
-const W = { cur: 0, ammo: [], res: [], reloadT: 0, cd: 0, ads: false, adsK: 0, rec: 0, kick: 0, held: false, hitT: 0 };
+const W = { cur: 0, ammo: [], res: [], reloadT: 0, cd: 0, ads: false, adsK: 0, rec: 0, kick: 0, held: false, hitT: 0, adsTime: 0, scopeFov: CFG.fov };
 WEAPONS.forEach((w, i) => { W.ammo[i] = w.mag; W.res[i] = w.reserve; });
 
 let viewBodyMesh = null, viewBarrelMesh = null;
+function weaponSilhouette(id) {
+  const shapes = {
+    ar: 'M4 9h10l4-3h12l3 3h9v3h-8l-3 3H19l-4-2H9v-2H4z',
+    smg: 'M5 8h12l3-3h9l3 3h8v4h-9l-3 3H18l-2-3H5z',
+    shotgun: 'M3 8h17l4-2h27v3H24l-4 3H8v-2H3z',
+    sniper: 'M2 9h11l4-2h38v2h-8l-4 2H17l-4-1H2z',
+    lmg: 'M3 8h13l4-2h19l4 3h8v3H39l-3 3H18l-3-3H3z',
+    dmr: 'M3 8h12l4-2h31v3H39l-4 3H18l-3-2H3z'
+  };
+  return '<svg class="gun-silhouette" viewBox="0 0 56 18" aria-hidden="true"><path d="' + (shapes[id] || shapes.ar) + '" fill="currentColor"/><path d="M21 12l2 5h5l-1-5" fill="currentColor"/></svg>';
+}
+function getSniperScopeFov() { return clamp(CFG.fov / Math.max(1, P.scopeZoom), 8, CFG.fov); }
+
 function equipPlayerWeapon(idx) {
   W.cur = clamp(idx, 0, WEAPONS.length - 1);
   W.reloadT = 0;
   W.cd = 0.22;
   const w = WEAPONS[W.cur];
-  $('bWeapon').textContent = w.name;
+  $('bWeapon').innerHTML = weaponSilhouette(w.id) + '<span>' + w.name + '</span>';
+  $('bWeapon').title = w.name + (w.id === 'sniper' ? ' · ' + (P.scopeZoom > 1 ? P.scopeZoom + '× SCOPE' : 'IRON SIGHT') : '');
   if (viewBodyMesh && viewBarrelMesh) {
     viewBodyMesh.material.color.setHex(w.color);
     viewBarrelMesh.scale.z = w.barrelLen / 0.34;
@@ -2426,7 +2450,8 @@ const P = {
   shieldCd: 0,
   grenades: [2, 1, 1], curThrow: 0,
   meds: [1, 1, 2], curMed: 1,
-  healCastT: 0, healCastMax: 1, healCastIdx: 1
+  healCastT: 0, healCastMax: 1, healCastIdx: 1,
+  scopeZoom: 1
 };
 let viewMode = 'fps';
 let scoped = false;
@@ -2521,7 +2546,8 @@ function syncStanceButtons() {
 }
 
 function updatePlayer(dt) {
-  const sc = camera.fov / CFG.fov;
+  const zoomFactor = CFG.fov / Math.max(5, camera.fov);
+  const sc = 1 / Math.pow(zoomFactor, 0.6);
   const stunTurn = P.stunT > 0 ? 0.45 : 1.0;
   P.yaw -= input.lookDX * sc * stunTurn;
   P.pitch = clamp(P.pitch - input.lookDY * sc * stunTurn, -CFG.pitchLimit, CFG.pitchLimit);
@@ -2612,7 +2638,13 @@ function updateCamera() {
   const peekShift = P.peekVal * 0.52;
   const rollAngle = -P.peekVal * 0.14;
 
-  camera.rotation.set(pit, P.yaw, rollAngle);
+  const swayActive = W.ads && viewMode === 'fps';
+  const breathHold = swayActive && !P.moving && W.adsTime < 1.6;
+  const swayScale = swayActive ? (breathHold ? 0.12 : 1) : 0;
+  const breathClock = performance.now() * 0.001;
+  const swayPitch = Math.sin(breathClock * 1.35) * 0.0018 * swayScale;
+  const swayYaw = Math.cos(breathClock * 0.92) * 0.0014 * swayScale;
+  camera.rotation.set(pit + swayPitch, P.yaw + swayYaw, rollAngle);
 
   if (viewMode === 'fps') {
     camera.position.set(P.x + rx * peekShift, eyeY, P.z + rz * peekShift);
@@ -2818,14 +2850,20 @@ function updateWeapon(dt, elapsed) {
   }
   const w = WEAPONS[W.cur], i = W.cur;
 
+  const wasAds = W.ads;
   W.ads = (input.adsBtn || input.adsMouse) && P.alive && !P.sprinting;
-  W.adsK = lerp(W.adsK, W.ads ? 1 : 0, Math.min(1, dt * 11));
-  const sprintFovBoost = P.sprinting ? 6 : 0;
-  const targetFov = lerp(CFG.fov + sprintFovBoost, w.adsFov, W.adsK);
-  if (Math.abs(camera.fov - targetFov) > 0.02) {
-    camera.fov = targetFov;
-    camera.updateProjectionMatrix();
-  }
+  if (W.ads && !wasAds) W.adsTime = 0;
+  if (W.ads) W.adsTime += dt; else W.adsTime = 0;
+  W.adsK = lerp(W.adsK, W.ads ? 1 : 0, Math.min(1, dt * 8));
+  const hasOptic = w.id === 'sniper' && P.scopeZoom >= 3;
+  const desiredScopeFov = hasOptic ? getSniperScopeFov() : w.adsFov;
+  W.scopeFov = lerp(W.scopeFov, W.ads ? desiredScopeFov : CFG.fov, Math.min(1, dt * 8));
+  if (Math.abs(W.scopeFov - (W.ads ? desiredScopeFov : CFG.fov)) < 0.1) W.scopeFov = W.ads ? desiredScopeFov : CFG.fov;
+  const scopedNow = hasOptic && W.ads && W.adsK > 0.88 && viewMode === 'fps';
+  const targetFov = scopedNow ? CFG.fov : lerp(CFG.fov + (P.sprinting ? 6 : 0), w.adsFov, W.adsK);
+  camera.fov = lerp(camera.fov, targetFov, Math.min(1, dt * 8));
+  if (Math.abs(camera.fov - targetFov) < 0.1) camera.fov = targetFov;
+  camera.updateProjectionMatrix();
 
   if (input.reload) {
     input.reload = false;
@@ -2867,12 +2905,19 @@ function updateWeapon(dt, elapsed) {
   viewGunGroup.position.set(0.22 * (1 - k) + bobX, -0.2 + 0.065 * k - bobY, -0.48 + 0.05 * k + W.kick);
   viewGunGroup.rotation.z = P.sprinting ? 0.35 : 0;
 
-  const wantScope = w.scope && k > 0.85 && viewMode === 'fps';
+  const wantScope = hasOptic && W.ads && k > 0.88 && viewMode === 'fps';
   if (wantScope !== scoped) {
     scoped = wantScope;
     $('scope').style.display = scoped ? 'block' : 'none';
     $('cross').style.display = scoped ? 'none' : 'block';
-    viewGunGroup.visible = !scoped && viewMode === 'fps';
+  }
+  $('scopeInfo').textContent = P.scopeZoom + '× SNIPER OPTIC';
+  viewGunGroup.visible = viewMode === 'fps' && !(hasOptic && W.adsK > 0.94);
+  if (scoped) {
+    const vx = P.x - (P._scopePrevX ?? P.x), vz = P.z - (P._scopePrevZ ?? P.z);
+    const cx = clamp(50 + vx * 22, 43, 57), cy = clamp(50 - vz * 22, 43, 57);
+    $('scope').style.background = 'radial-gradient(circle at ' + cx + '% ' + cy + '%, transparent 0, transparent 29vh, rgba(5,8,12,0.96) 29.6vh, #000 33vh)';
+    P._scopePrevX = P.x; P._scopePrevZ = P.z;
   }
   if (W.hitT > 0) {
     W.hitT -= dt;
@@ -2888,7 +2933,8 @@ function updateWeapon(dt, elapsed) {
   const sKey = W.reloadT > 0 ? `${w.name} RELOADING...` : `${w.name} [${w.cls}] ${W.ammo[i]}/${W.res[i]}`;
   if (sKey !== hudAmmoKey) {
     hudAmmoKey = sKey;
-    $('ammoMain').textContent = sKey;
+    $('ammoMain').innerHTML = weaponSilhouette(w.id) + '<span>' + sKey + '</span>';
+    if (w.id === 'sniper') $('ammoMain').innerHTML += '<small class="optic-tag">' + (P.scopeZoom > 1 ? P.scopeZoom + '× SCOPE' : 'IRON SIGHT') + '</small>';
   }
   const thDef = THROW_TYPES[P.curThrow];
   const medDef = MED_TYPES[P.curMed];
@@ -3694,6 +3740,16 @@ function createScene() {
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(CFG.fov, 1, 0.05, 260);
   camera.rotation.order = 'YXZ';
+  scopeTarget = new THREE.WebGLRenderTarget(512, 512, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, format: THREE.RGBAFormat, depthBuffer: true });
+  scopeLensMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 2.0), new THREE.ShaderMaterial({
+    uniforms: { scopeMap: { value: scopeTarget.texture } }, transparent: true, depthTest: false, depthWrite: false,
+    vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+    fragmentShader: 'uniform sampler2D scopeMap; varying vec2 vUv; void main(){ vec2 p=vUv-vec2(0.5); if(length(p)>0.48) discard; gl_FragColor=texture2D(scopeMap,vUv); }'
+  }));
+  scopeLensMesh.position.set(0, 0, -0.52);
+  scopeLensMesh.renderOrder = 999;
+  scopeLensMesh.visible = false;
+  camera.add(scopeLensMesh);
 
   viewGunGroup = new THREE.Group();
   const bodyMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
@@ -3778,9 +3834,35 @@ function loadMap(def) {
   updateSpatialChunks(P.x, P.z);
 }
 
+function renderGameFrame() {
+  if (scoped && viewMode === 'fps' && scopeTarget && scopeLensMesh) {
+    const oldFov = camera.fov, oldAspect = camera.aspect;
+    const oldViewVisible = viewGunGroup.visible;
+    scopeLensMesh.visible = false;
+    viewGunGroup.visible = false;
+    camera.fov = W.scopeFov;
+    camera.aspect = 1;
+    camera.updateProjectionMatrix();
+    renderer.setRenderTarget(scopeTarget);
+    renderer.clear();
+    renderer.render(scene, camera);
+    renderer.setRenderTarget(null);
+    camera.fov = oldFov;
+    camera.aspect = oldAspect;
+    camera.updateProjectionMatrix();
+    viewGunGroup.visible = oldViewVisible;
+    scopeLensMesh.visible = true;
+    renderer.render(scene, camera);
+  } else {
+    if (scopeLensMesh) scopeLensMesh.visible = false;
+    renderer.render(scene, camera);
+  }
+}
+
 function resizeGame() {
   if (!renderer || !camera) return;
   const w = innerWidth, h = innerHeight;
+  if (scopeTarget) { const size = Math.max(256, Math.min(768, Math.round(Math.min(w, h) * 0.8))); scopeTarget.setSize(size, size); }
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, CFG.maxPixelRatio));
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
@@ -4609,6 +4691,7 @@ function gameLoop(ts) {
     camera.lookAt(P.x, P.y + 1.15, P.z);
     updateSpatialChunks(P.x, P.z);
     updateProximityVoice();
+    if (scopeLensMesh) scopeLensMesh.visible = false;
     renderer.render(scene, camera);
     return;
   }
@@ -4655,7 +4738,7 @@ function gameLoop(ts) {
       `MODE: ${viewMode.toUpperCase()} | STANCE: ${P.stance.toUpperCase()}`;
   }
 
-  renderer.render(scene, camera);
+  renderGameFrame();
 }
 
 function boot() {
