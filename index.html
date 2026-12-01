@@ -1825,7 +1825,7 @@ function claimCrateForUnit(cr, u) {
   }
 
   if (u === P) {
-    if (st.scope) P.scopeZoom = st.scope;
+    if (st.scope) { P.scopeZoom = st.scope; hudAmmoKey = ''; }
     WEAPONS.forEach((w, idx) => { W.res[idx] = w.reserve; });
     P.grenades[P.curThrow] = Math.min(3, P.grenades[P.curThrow] + 1);
     SFX.crateOpen();
@@ -2913,7 +2913,8 @@ function updateWeapon(dt, elapsed) {
     $('cross').style.display = scoped ? 'none' : 'block';
   }
   $('scopeInfo').textContent = P.scopeZoom + '× SNIPER OPTIC';
-  viewGunGroup.visible = viewMode === 'fps' && !(hasOptic && W.adsK > 0.94);
+  viewGunGroup.visible = viewMode === 'fps' && !scoped;
+  $('bWeapon').title = w.name + (w.id === 'sniper' ? ' · ' + (P.scopeZoom > 1 ? P.scopeZoom + '× SCOPE' : 'IRON SIGHT') : '');
   if (scoped) {
     const vx = P.x - (P._scopePrevX ?? P.x), vz = P.z - (P._scopePrevZ ?? P.z);
     const cx = clamp(50 + vx * 22, 43, 57), cy = clamp(50 - vz * 22, 43, 57);
