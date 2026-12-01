@@ -113,7 +113,7 @@
   .btn-pill { width: 76px; height: 38px; border-radius: 8px; font-size: 10px; text-align: center; }
   .hudel.on { background: rgba(245, 166, 35, 0.65); border-color: #fde68a; color: #fff; }
   #bFire {
-    width: 78px; height: 78px; border-radius: 50%; font-size: 13px;
+    width: 78px; height: 78px; border-radius: 50%; font-size: 13px; touch-action: none;
     background: rgba(220, 38, 38, 0.52); border: 2px solid rgba(254, 202, 202, 0.75);
   }
   #bFire.on { background: rgba(239, 68, 68, 0.85); }
@@ -2434,17 +2434,17 @@ function updateThrowables(dt) {
    10. EXPANDED WEAPON ARSENAL (6 DISTINCT CLASSES: AR, SMG, SHOTGUN, SNIPER, LMG, DMR)
 ============================================================================ */
 const WEAPONS = [
-  { id: 'ar', name: 'M4-TAC', cls: 'AR', mag: 30, reserve: 150, rpm: 700, auto: true, pellets: 1, dmg: 26, headMul: 1.9, shieldMul: 1.0, reload: 2.0, range: 150,
+  { id: 'ar', name: 'M4-TAC', cls: 'AR', mag: 40, reserve: 150, rpm: 700, auto: true, pellets: 1, dmg: 26, headMul: 1.9, shieldMul: 1.0, reload: 2.0, range: 150,
     spreadHip: 0.028, spreadAds: 0.0035, kick: 0.011, kickYaw: 0.004, adsFov: 54, scope: false, color: 0x1e293b, barrelLen: 0.34, optRange: 45 },
-  { id: 'smg', name: 'VECTOR-9', cls: 'SMG', mag: 35, reserve: 210, rpm: 1050, auto: true, pellets: 1, dmg: 18, headMul: 1.65, shieldMul: 0.85, reload: 1.5, range: 85,
+  { id: 'smg', name: 'VECTOR-9', cls: 'SMG', mag: 45, reserve: 210, rpm: 1050, auto: true, pellets: 1, dmg: 18, headMul: 1.65, shieldMul: 0.85, reload: 1.5, range: 85,
     spreadHip: 0.022, spreadAds: 0.006, kick: 0.008, kickYaw: 0.005, adsFov: 60, scope: false, color: 0x0f172a, barrelLen: 0.20, optRange: 22 },
-  { id: 'shotgun', name: 'M870-BREACH', cls: 'SG', mag: 8, reserve: 48, rpm: 85, auto: false, pellets: 8, dmg: 16, headMul: 1.5, shieldMul: 1.8, reload: 2.3, range: 36,
+  { id: 'shotgun', name: 'M870-BREACH', cls: 'SG', mag: 10, reserve: 48, rpm: 85, auto: false, pellets: 8, dmg: 16, headMul: 1.5, shieldMul: 1.8, reload: 2.3, range: 36,
     spreadHip: 0.088, spreadAds: 0.054, kick: 0.052, kickYaw: 0.012, adsFov: 62, scope: false, color: 0x334155, barrelLen: 0.38, optRange: 14 },
-  { id: 'sniper', name: 'DLQ-50', cls: 'SR', mag: 5, reserve: 30, rpm: 48, auto: false, pellets: 1, dmg: 108, headMul: 2.2, shieldMul: 2.6, reload: 2.7, range: 280,
+  { id: 'sniper', name: 'DLQ-50', cls: 'SR', mag: 7, reserve: 30, rpm: 48, auto: false, pellets: 1, dmg: 108, headMul: 2.2, shieldMul: 2.6, reload: 2.7, range: 280,
     spreadHip: 0.075, spreadAds: 0.0002, kick: 0.048, kickYaw: 0.01, adsFov: 18, scope: true, color: 0x3f4e3c, barrelLen: 0.56, optRange: 95 },
-  { id: 'lmg', name: 'M249-SAW', cls: 'LMG', mag: 75, reserve: 225, rpm: 600, auto: true, pellets: 1, dmg: 24, headMul: 1.75, shieldMul: 1.35, reload: 3.1, range: 140,
+  { id: 'lmg', name: 'M249-SAW', cls: 'LMG', mag: 100, reserve: 225, rpm: 600, auto: true, pellets: 1, dmg: 24, headMul: 1.75, shieldMul: 1.35, reload: 3.1, range: 140,
     spreadHip: 0.038, spreadAds: 0.008, kick: 0.014, kickYaw: 0.006, adsFov: 58, scope: false, color: 0x475569, barrelLen: 0.42, optRange: 50 },
-  { id: 'dmr', name: 'MK14-EBR', cls: 'DMR', mag: 15, reserve: 90, rpm: 240, auto: false, pellets: 1, dmg: 48, headMul: 2.1, shieldMul: 1.5, reload: 2.1, range: 210,
+  { id: 'dmr', name: 'MK14-EBR', cls: 'DMR', mag: 20, reserve: 90, rpm: 240, auto: false, pellets: 1, dmg: 48, headMul: 2.1, shieldMul: 1.5, reload: 2.1, range: 210,
     spreadHip: 0.042, spreadAds: 0.0012, kick: 0.025, kickYaw: 0.007, adsFov: 36, scope: false, color: 0x785b3a, barrelLen: 0.46, optRange: 70 }
 ];
 const W = { cur: 0, ammo: [], res: [], reloadT: 0, cd: 0, ads: false, adsK: 0, rec: 0, kick: 0, held: false, hitT: 0, adsTime: 0, scopeFov: CFG.fov };
@@ -4118,6 +4118,7 @@ const input = {
 };
 const keys = { w: 0, a: 0, s: 0, d: 0, shift: 0 };
 const touches = { move: null, look: null };
+let fireTouch = null; // Captured fire pointer also drives touch-look while held.
 const STICK_R = 48;
 const SPRINT_PAD_OFFSET_Y = -88; // Appears a little ahead (upward on screen) of joystick center
 
@@ -4130,7 +4131,9 @@ function hideSprintLockPad() {
 function releaseInputs() {
   input.mx = input.mz = 0;
   touches.move = touches.look = null;
+  fireTouch = null;
   input.fireBtn = input.fireMouse = input.adsMouse = input.aimThrow = false;
+  $('bFire').classList.remove('on');
   for (const k in keys) keys[k] = 0;
   $('stick').style.display = 'none';
   $('knob').style.transform = '';
@@ -4279,12 +4282,28 @@ function initInput() {
     if (editing) return;
     e.preventDefault(); e.stopPropagation();
     bFire.setPointerCapture(e.pointerId);
+    fireTouch = { id: e.pointerId, x: e.clientX, y: e.clientY };
     input.fireBtn = true;
     bFire.classList.add('on');
   });
-  const fireEnd = () => { input.fireBtn = false; bFire.classList.remove('on'); };
+  bFire.addEventListener('pointermove', e => {
+    const t = fireTouch;
+    if (!t || t.id !== e.pointerId) return;
+    // CODM/PUBG-style: keep firing while the same held finger drags to aim.
+    const dx = e.clientX - t.x, dy = e.clientY - t.y;
+    input.lookDX += dx * CFG.touchSens * S.sens;
+    input.lookDY += dy * CFG.touchSens * S.sens;
+    t.x = e.clientX; t.y = e.clientY;
+  });
+  const fireEnd = e => {
+    if (fireTouch && e && fireTouch.id !== e.pointerId) return;
+    fireTouch = null;
+    input.fireBtn = false;
+    bFire.classList.remove('on');
+  };
   bFire.addEventListener('pointerup', fireEnd);
   bFire.addEventListener('pointercancel', fireEnd);
+  bFire.addEventListener('lostpointercapture', fireEnd);
 
   const bThrow = $('bThrow');
   bThrow.addEventListener('pointerdown', e => {
