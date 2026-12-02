@@ -85,14 +85,18 @@
   #hit::after { transform: rotate(-45deg); }
   #hit.red::before, #hit.red::after { background: #ff3b3b; }
 
+  /* Clean, neutral scope housing. The magnified render is shown only through the round aperture. */
   #scope {
+    --scope-radius: min(29vmin, 38vh);
     position: fixed; inset: 0; display: none; pointer-events: none; z-index: 4;
-    background: radial-gradient(circle at center, transparent 0, transparent 29vh, rgba(5,8,12,0.96) 29.6vh, #000 33vh);
+    background:
+      radial-gradient(circle at center, transparent calc(var(--scope-radius) - 3px), rgba(150,165,174,.9) calc(var(--scope-radius) - 2px), rgba(15,22,29,.98) calc(var(--scope-radius) + 2px), #000 calc(var(--scope-radius) + 7px));
   }
-  #scope::before, #scope::after { content: ""; position: absolute; background: rgba(20, 25, 30, 0.9); }
-  #scope::before { left: 0; right: 0; top: 50%; height: 1px; }
-  #scope::after { top: 0; bottom: 0; left: 50%; width: 1px; }
-  #scopeInfo { position:absolute; left:50%; bottom:8%; transform:translateX(-50%); color:#dbeafe; font:900 12px/1 monospace; letter-spacing:2px; text-shadow:0 1px 4px #000; white-space:nowrap; }
+  #scope::before, #scope::after { content: ""; position: absolute; left:50%; top:50%; transform:translate(-50%,-50%); background:rgba(18,24,29,.72); box-shadow:0 0 1px rgba(255,255,255,.28); }
+  #scope::before { width:1px; height:calc(var(--scope-radius) * 1.82); }
+  #scope::after { height:1px; width:calc(var(--scope-radius) * 1.82); }
+  #scopeInfo { position:absolute; left:50%; top:calc(50% + var(--scope-radius) + 17px); transform:translateX(-50%); color:#dbeafe; font:900 11px/1 monospace; letter-spacing:1.6px; text-shadow:0 1px 5px #000; white-space:nowrap; padding:6px 10px; border:1px solid rgba(170,190,205,.38); border-radius:4px; background:rgba(5,9,14,.82); }
+  body.scope-active #interactPrompt { opacity:0 !important; }
   .gun-silhouette { display:inline-block; width:30px; height:12px; vertical-align:-1px; margin-right:6px; opacity:.92; }
   #bWeapon .gun-silhouette { width:34px; height:13px; }
   .optic-tag { display:inline-block; margin-left:7px; color:#fbbf24; font:800 10px monospace; }
@@ -350,7 +354,7 @@
   <div class="ch-line" id="ch-right"></div>
   <div class="ch-line" id="ch-dot"></div>
 </div>
-<div id="scope"><div id="scopeInfo">3× SNIPER OPTIC</div></div>
+<div id="scope"><div id="scopeInfo">3× OPTIC</div></div>
 <div id="hit"></div>
 <div id="dmg"></div>
 <div id="flashOverlay"></div>
@@ -3433,16 +3437,12 @@ function updateWeapon(dt, elapsed) {
     scoped = wantScope;
     $('scope').style.display = scoped ? 'block' : 'none';
     $('cross').style.display = scoped ? 'none' : 'block';
+    document.body.classList.toggle('scope-active', scoped);
   }
-  $('scopeInfo').textContent = P.scopeZoom + '× SNIPER OPTIC';
+  const opticLabel = P.scopeZoom >= 3 ? P.scopeZoom + '× MAGNIFIED OPTIC' : '1× REFLEX OPTIC';
+  $('scopeInfo').textContent = opticLabel;
   viewGunGroup.visible = viewMode === 'fps' && !scoped;
-  $('bWeapon').title = w.name + (w.id === 'sniper' ? ' · ' + (P.scopeZoom > 1 ? P.scopeZoom + '× SCOPE' : 'IRON SIGHT') : '');
-  if (scoped) {
-    const vx = P.x - (P._scopePrevX ?? P.x), vz = P.z - (P._scopePrevZ ?? P.z);
-    const cx = clamp(50 + vx * 22, 43, 57), cy = clamp(50 - vz * 22, 43, 57);
-    $('scope').style.background = 'radial-gradient(circle at ' + cx + '% ' + cy + '%, transparent 0, transparent 29vh, rgba(5,8,12,0.96) 29.6vh, #000 33vh)';
-    P._scopePrevX = P.x; P._scopePrevZ = P.z;
-  }
+  $('bWeapon').title = w.name + ' · ' + opticLabel;
   if (W.hitT > 0) {
     W.hitT -= dt;
     $('hit').style.opacity = Math.max(0, W.hitT / 0.16);
