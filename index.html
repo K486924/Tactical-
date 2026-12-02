@@ -287,6 +287,25 @@
     position: fixed; inset: 0; z-index: 40; background: rgba(6, 10, 16, 0.78);
     display: none; align-items: center; justify-content: center; padding: 16px; backdrop-filter: blur(4px);
   }
+
+  .mode-loadout-btn { width:100%; margin-top:10px; border-color:rgba(245,166,35,.55); color:#fbbf24; letter-spacing:1px; font-weight:800; }
+  .modal-title-row { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  .modal-subtitle { color:#94a3b8; font-size:10px; letter-spacing:1.2px; margin:3px 0 12px; }
+  .loadout-card { margin:8px 0 12px; }
+  .character-open-btn { width:100%; border-color:#38bdf8; color:#7dd3fc; font-weight:800; }
+  .character-preview { display:flex; align-items:center; gap:24px; min-height:180px; padding:16px; margin:12px 0; border:1px solid #334155; border-radius:12px; background:radial-gradient(ellipse at 35% 50%,#263548,#0b1220 72%); }
+  .operator-silhouette { position:relative; width:112px; height:156px; flex:none; }
+  .operator-silhouette div { position:absolute; left:50%; transform:translateX(-50%); }
+  .op-helmet { top:5px; width:48px; height:28px; border-radius:22px 22px 8px 8px; background:#1e293b; border:2px solid #64748b; }
+  .op-head { top:26px; width:34px; height:34px; border-radius:12px; background:#a98265; }
+  .op-shoulders { top:58px; width:100px; height:54px; border-radius:22px 22px 8px 8px; background:#334155; }
+  .op-vest { top:62px; width:58px; height:48px; border-radius:8px; background:#0284c7; border:2px solid #64748b; }
+  .op-pack { top:69px; width:20px; height:42px; margin-left:39px; border-radius:4px; background:#0f172a; }
+  .op-legs { top:108px; width:64px; height:45px; border-radius:4px; background:#263244; }
+  .preview-tag { display:inline-block; margin-top:10px; padding:4px 8px; border:1px solid #475569; border-radius:4px; color:#fbbf24; font-size:9px; letter-spacing:1px; }
+  .character-box { max-width:520px; }
+  @media(max-width:600px){ .character-preview { min-height:150px; } .operator-silhouette { transform:scale(.82); transform-origin:left center; width:94px; } }
+
   .modal-box {
     background: #111827; border: 1px solid rgba(255,255,255,0.18); border-radius: 14px;
     padding: 18px 20px; width: min(420px, 92vw); max-height: 88vh; overflow-y: auto;
@@ -437,6 +456,8 @@
         </div>
         <div id="mapDesc" style="font-size:11px;color:#94a3b8;margin-bottom:6px"></div>
 
+        <button class="btn-sec mode-loadout-btn" type="button" data-open-loadout>OPEN LOADOUT</button>
+
         <!-- TAB 1: BOT TDM -->
         <div id="tab-tdm">
           <div class="form-row"><span>Enemy Bots (<b id="vEnemy">4</b>)</span><input type="range" id="rEnemy" min="1" max="6" value="4"></div>
@@ -447,6 +468,7 @@
           <div class="form-row"><span>Score Limit</span>
             <select id="selScore"><option value="25">25 Kills</option><option value="40" selected>40 Kills</option><option value="60">60 Kills</option></select>
           </div>
+          <button class="btn-sec mode-loadout-btn" type="button" data-open-loadout>OPEN LOADOUT</button>
         </div>
 
         <!-- TAB 2: PEERJS MULTIPLAYER LOBBY -->
@@ -474,6 +496,7 @@
             <div class="roster-list" id="mpRoster"></div>
           </div>
           <div id="mpStatus" style="font-size:11px;color:#38bdf8;margin-top:4px">PeerJS P2P Ready</div>
+          <button class="btn-sec mode-loadout-btn" type="button" data-open-loadout>OPEN LOADOUT</button>
         </div>
 
         <!-- TAB 3: TRAINING -->
@@ -481,11 +504,27 @@
           <p style="font-size:11px;color:#cbd5e1;line-height:1.45">
             Free-roam tactical sandbox with target dummies and periodic supply crates stocked with Medkits, Health Packs, Bandages, and Armor Plates.
           </p>
+          <button class="btn-sec mode-loadout-btn" type="button" data-open-loadout>OPEN LOADOUT</button>
         </div>
       </div>
 
-      <!-- Loadout & Starting Gear Card -->
-      <div class="card">
+    </div>
+
+    <div class="lob-right">
+      <div class="card" style="font-size:11px;color:#cbd5e1;line-height:1.5">
+        <strong style="color:var(--gold)">CONTROLS:</strong> Hold joystick forward &amp; drag into <b>LOCK</b> pad for sprint lock &middot; Deploy enters Fullscreen &middot; <b>1-6</b> Weapons &middot; <b>H</b> Meds &middot; <b>B</b> Mic (Tap/Hold)
+      </div>
+      <button class="btn-cta" id="deployBtn">DEPLOY TO COMBAT</button>
+    </div>
+  </div>
+</div>
+
+
+<div class="modal-backdrop" id="loadoutModal">
+  <div class="modal-box">
+    <div class="modal-title-row"><h3>Match Loadout</h3><button class="btn-sec" id="loadoutCloseBtn">CLOSE</button></div>
+    <p class="modal-subtitle">Configure your starting combat kit before deployment.</p>
+    <div class="card">
         <h4>Operator Loadout</h4>
         <div class="form-row">
           <span>Starting Weapon</span>
@@ -515,17 +554,20 @@
           </select>
         </div>
       </div>
-    </div>
-
-    <div class="lob-right">
-      <div class="card" style="font-size:11px;color:#cbd5e1;line-height:1.5">
-        <strong style="color:var(--gold)">CONTROLS:</strong> Hold joystick forward &amp; drag into <b>LOCK</b> pad for sprint lock &middot; Deploy enters Fullscreen &middot; <b>1-6</b> Weapons &middot; <b>H</b> Meds &middot; <b>B</b> Mic (Tap/Hold)
-      </div>
-      <button class="btn-cta" id="deployBtn">DEPLOY TO COMBAT</button>
-    </div>
+    <button class="btn-sec character-open-btn" id="openCharacterBtn">OPERATOR CUSTOMISATION · OPEN CHARACTER SCREEN</button>
   </div>
 </div>
-
+<div class="modal-backdrop" id="characterModal">
+  <div class="modal-box character-box">
+    <div class="modal-title-row"><div><h3>Operator Appearance</h3><div class="modal-subtitle">TACTICAL IDENTITY / UNIFORM CONFIGURATION</div></div><button class="btn-sec" id="charCloseBtn">BACK</button></div>
+    <div class="character-preview"><div class="operator-silhouette"><div class="op-helmet"></div><div class="op-head"></div><div class="op-shoulders"></div><div class="op-vest"></div><div class="op-pack"></div><div class="op-legs"></div></div><div><strong id="charPreviewName">GHOST-01</strong><div class="modal-subtitle">FIELD OPERATOR</div><span class="preview-tag">CUSTOM KIT</span></div></div>
+    <div class="form-row"><span>Combat Uniform</span><select id="charSuit"><option value="#334155">Urban Slate</option><option value="#3f4b36">Ranger Olive</option><option value="#75664b">Desert Tan</option><option value="#20252b">Black Ops</option><option value="#52616b">Arctic Grey</option></select></div>
+    <div class="form-row"><span>Plate Carrier</span><select id="charVest"><option value="#0284c7">Blue Tactical</option><option value="#556b2f">Olive Drab</option><option value="#8a6b3f">Coyote Brown</option><option value="#292d32">Black</option><option value="#64748b">Grey</option></select></div>
+    <div class="form-row"><span>Helmet</span><select id="charHelmet"><option value="#1e293b">Midnight</option><option value="#4b5320">Army Green</option><option value="#8a7652">Desert</option><option value="#111827">Matte Black</option><option value="#64748b">Steel Grey</option></select></div>
+    <div class="form-row"><span>Visor</span><select id="charVisor"><option value="#38bdf8">Tactical Blue</option><option value="#22c55e">Night Vision Green</option><option value="#f59e0b">Amber</option><option value="#ef4444">Red</option><option value="#cbd5e1">Smoke</option></select></div>
+    <div class="btn-row"><button class="btn-sec" id="charResetBtn">RESET APPEARANCE</button><button class="btn-sec primary-action" id="charSaveBtn">SAVE OPERATOR</button></div>
+  </div>
+</div>
 <!-- Profile Modal -->
 <div class="modal-backdrop" id="profileModal">
   <div class="modal-box">
@@ -833,7 +875,13 @@ function sanitizeProfile(raw) {
     kills: Math.max(0, Math.floor(Number(raw.kills) || 0)),
     deaths: Math.max(0, Math.floor(Number(raw.deaths) || 0)),
     matches: Math.max(0, Math.floor(Number(raw.matches) || 0)),
-    wins: Math.max(0, Math.floor(Number(raw.wins) || 0))
+    wins: Math.max(0, Math.floor(Number(raw.wins) || 0)),
+    appearance: {
+      suit: /^#[0-9a-f]{6}$/i.test(raw.appearance?.suit || '') ? raw.appearance.suit : '#334155',
+      vest: /^#[0-9a-f]{6}$/i.test(raw.appearance?.vest || '') ? raw.appearance.vest : '#0284c7',
+      helmet: /^#[0-9a-f]{6}$/i.test(raw.appearance?.helmet || '') ? raw.appearance.helmet : '#1e293b',
+      visor: /^#[0-9a-f]{6}$/i.test(raw.appearance?.visor || '') ? raw.appearance.visor : '#38bdf8'
+    }
   };
 }
 
@@ -842,13 +890,36 @@ function loadProfile() {
     const clean = sanitizeProfile(JSON.parse(localStorage.getItem(PROFILE_KEY)));
     if (clean) return clean;
   } catch (e) {}
-  return { name: 'GHOST-01', icon: '★', xp: 150, kills: 0, deaths: 0, matches: 0, wins: 0 };
+  return { name: 'GHOST-01', icon: '★', xp: 150, kills: 0, deaths: 0, matches: 0, wins: 0, appearance: { suit:'#334155', vest:'#0284c7', helmet:'#1e293b', visor:'#38bdf8' } };
 }
 let PROFILE = loadProfile();
 function saveProfile() {
   try { localStorage.setItem(PROFILE_KEY, JSON.stringify(PROFILE)); } catch (e) {}
   refreshProfileUI();
 }
+
+const APPEARANCE_DEFAULTS = { suit:'#334155', vest:'#0284c7', helmet:'#1e293b', visor:'#38bdf8' };
+function applyOperatorAppearance(rig = playerRig) {
+  if (!rig || !PROFILE.appearance) return;
+  rig.suitMat.color.set(PROFILE.appearance.suit || APPEARANCE_DEFAULTS.suit);
+  rig.vestMat.color.set(PROFILE.appearance.vest || APPEARANCE_DEFAULTS.vest);
+  rig.helmetMat.color.set(PROFILE.appearance.helmet || APPEARANCE_DEFAULTS.helmet);
+  rig.visorMat.color.set(PROFILE.appearance.visor || APPEARANCE_DEFAULTS.visor);
+}
+function openCharacterScreen() {
+  const a = PROFILE.appearance || APPEARANCE_DEFAULTS;
+  $('charSuit').value = a.suit; $('charVest').value = a.vest;
+  $('charHelmet').value = a.helmet; $('charVisor').value = a.visor;
+  $('charPreviewName').textContent = PROFILE.name;
+  $('characterModal').style.display = 'flex';
+}
+function saveCharacterScreen() {
+  PROFILE.appearance = { suit:$('charSuit').value, vest:$('charVest').value, helmet:$('charHelmet').value, visor:$('charVisor').value };
+  applyOperatorAppearance(); saveProfile(); $('characterModal').style.display = 'none';
+  showToast('Operator appearance saved');
+}
+function openLoadout() { $('loadoutModal').style.display = 'flex'; }
+
 function awardXP(amount, dKills = 0, dDeaths = 0, won = false) {
   PROFILE.xp += amount;
   PROFILE.kills += dKills;
@@ -1199,6 +1270,7 @@ function createOperatorRig(opts = {}) {
 
   const rig = {
     root, pelvis, torso, torsoMesh, vestMesh, headPivot, headMesh,
+    suitMat, vestMat, helmetMat, visorMat,
     rShoulder, rElbow, rHandGrip, weaponSocket, wReceiver, wBarrel, wMag, wOptic,
     foregripAnchor, muzzleTip,
     lShoulder, lElbow, lHand,
@@ -4119,6 +4191,7 @@ function createScene() {
     weaponIdx: W.cur
   });
   playerMesh = playerRig.root;
+  applyOperatorAppearance(playerRig);
   bodyMesh = playerRig.torsoMesh;
   vestMesh = playerRig.vestMesh;
   headMesh = playerRig.headMesh;
@@ -4829,6 +4902,12 @@ function initLobbyUI() {
     }
   });
 
+  document.querySelectorAll('[data-open-loadout]').forEach(btn => btn.addEventListener('click', openLoadout));
+  $('loadoutCloseBtn').addEventListener('click', () => { $('loadoutModal').style.display = 'none'; });
+  $('openCharacterBtn').addEventListener('click', openCharacterScreen);
+  $('charCloseBtn').addEventListener('click', () => { $('characterModal').style.display = 'none'; });
+  $('charSaveBtn').addEventListener('click', saveCharacterScreen);
+  $('charResetBtn').addEventListener('click', () => { $('charSuit').value=APPEARANCE_DEFAULTS.suit; $('charVest').value=APPEARANCE_DEFAULTS.vest; $('charHelmet').value=APPEARANCE_DEFAULTS.helmet; $('charVisor').value=APPEARANCE_DEFAULTS.visor; });
   $('openProfileBtn').addEventListener('click', () => {
     $('profNameInput').value = PROFILE.name;
     $('profIconSelect').value = PROFILE.icon;
