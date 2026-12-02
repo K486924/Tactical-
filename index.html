@@ -536,6 +536,11 @@
           </select>
         </div>
         <div class="form-row">
+          <span>Weapon Optic</span>
+          <select id="selOptic" aria-label="Starting weapon optic"></select>
+        </div>
+        <p class="modal-subtitle" id="opticHelp">Choose an optic for your selected weapon. Magnified scopes engage while aiming in first-person.</p>
+        <div class="form-row">
           <span>Starting Armor</span>
           <select id="selArmor">
             <option value="1">Lv.1 Tactical Vest (+50 AP)</option>
@@ -874,6 +879,14 @@ function sanitizeProfile(raw) {
     deaths: Math.max(0, Math.floor(Number(raw.deaths) || 0)),
     matches: Math.max(0, Math.floor(Number(raw.matches) || 0)),
     wins: Math.max(0, Math.floor(Number(raw.wins) || 0)),
+    optics: {
+      ar: [1,2,3].includes(Number(raw.optics?.ar)) ? Number(raw.optics.ar) : 1,
+      smg: [1,2].includes(Number(raw.optics?.smg)) ? Number(raw.optics.smg) : 1,
+      shotgun: 1,
+      sniper: [4,6,8].includes(Number(raw.optics?.sniper)) ? Number(raw.optics.sniper) : 6,
+      lmg: [1,2].includes(Number(raw.optics?.lmg)) ? Number(raw.optics.lmg) : 1,
+      dmr: [2,4,6].includes(Number(raw.optics?.dmr)) ? Number(raw.optics.dmr) : 4
+    },
     appearance: {
       suit: /^#[0-9a-f]{6}$/i.test(raw.appearance?.suit || '') ? raw.appearance.suit : '#334155',
       vest: /^#[0-9a-f]{6}$/i.test(raw.appearance?.vest || '') ? raw.appearance.vest : '#0284c7',
@@ -888,7 +901,7 @@ function loadProfile() {
     const clean = sanitizeProfile(JSON.parse(localStorage.getItem(PROFILE_KEY)));
     if (clean) return clean;
   } catch (e) {}
-  return { name: 'GHOST-01', icon: '★', xp: 150, kills: 0, deaths: 0, matches: 0, wins: 0, appearance: { suit:'#334155', vest:'#0284c7', helmet:'#1e293b', visor:'#38bdf8' } };
+  return { name: 'GHOST-01', icon: '★', xp: 150, kills: 0, deaths: 0, matches: 0, wins: 0, optics:{ar:1,smg:1,shotgun:1,sniper:6,lmg:1,dmr:4}, appearance: { suit:'#334155', vest:'#0284c7', helmet:'#1e293b', visor:'#38bdf8' } };
 }
 let PROFILE = loadProfile();
 function saveProfile() {
@@ -923,7 +936,7 @@ function saveCharacterScreen() {
   applyOperatorAppearance(); saveProfile(); $('characterModal').style.display = 'none';
   showToast('Operator appearance saved');
 }
-function openLoadout() { $('loadoutModal').style.display = 'flex'; }
+function openLoadout() { syncOpticOptions(); $('loadoutModal').style.display = 'flex'; }
 
 function awardXP(amount, dKills = 0, dDeaths = 0, won = false) {
   PROFILE.xp += amount;
@@ -2663,6 +2676,31 @@ const WEAPONS = [
     spreadHip: 0.042, spreadAds: 0.0012, kick: 0.025, kickYaw: 0.007, adsFov: 36, scope: false, color: 0x785b3a, barrelLen: 0.46, optRange: 70 }
 ];
 const W = { cur: 0, ammo: [], res: [], reloadT: 0, cd: 0, ads: false, adsK: 0, rec: 0, kick: 0, held: false, hitT: 0, adsTime: 0, scopeFov: CFG.fov };
+const OPTIC_CHOICES = {
+  ar: [{z:1,n:'1× Red Dot'},{z:2,n:'2× Combat Optic'},{z:3,n:'3× Prismatic'}],
+  smg: [{z:1,n:'1× Holographic'},{z:2,n:'2× Micro Magnifier'}],
+  shotgun: [{z:1,n:'1× Reflex Sight'}],
+  sniper: [{z:4,n:'4× Tactical Scope'},{z:6,n:'6× Precision Scope'},{z:8,n:'8× Long-Range Scope'}],
+  lmg: [{z:1,n:'1× Red Dot'},{z:2,n:'2× Combat Optic'}],
+  dmr: [{z:2,n:'2× Combat Optic'},{z:4,n:'4× Marksman Scope'},{z:6,n:'6× Designated Marksman Scope'}]
+};
+function opticChoicesForWeapon(weaponId) { return OPTIC_CHOICES[weaponId] || [{z:1,n:'1× Iron Sight'}]; }
+function syncOpticOptions() {
+  const weapon = WEAPONS[clamp(+$('selPrimary').value,0,WEAPONS.length-1)];
+  const choices = opticChoicesForWeapon(weapon.id);
+  const saved = Number(PROFILE.optics?.[weapon.id]) || choices[0].z;
+  $('selOptic').innerHTML = choices.map(o => '<option value="'+o.z+'">'+o.n+'</option>').join('');
+  $('selOptic').value = String(choices.some(o=>o.z===saved) ? saved : choices[0].z);
+  $('opticHelp').textContent = weapon.id === 'sniper' || weapon.id === 'dmr'
+    ? 'Magnified optic: hold ADS in first-person to use the scope view. Zoom is reduced outside the optic.'
+    : 'Close-combat optic: use ADS for the sight picture. This weapon has no magnified scope view.';
+}
+function saveSelectedOptic() {
+  const weapon = WEAPONS[clamp(+$('selPrimary').value,0,WEAPONS.length-1)];
+  PROFILE.optics = PROFILE.optics || {};
+  PROFILE.optics[weapon.id] = +$('selOptic').value || 1;
+  saveProfile();
+}
 WEAPONS.forEach((w, i) => { W.ammo[i] = w.mag; W.res[i] = w.reserve; });
 
 let viewBodyMesh = null, viewBarrelMesh = null;
@@ -3340,7 +3378,7 @@ function updateWeapon(dt, elapsed) {
   if (W.ads && !wasAds) W.adsTime = 0;
   if (W.ads) W.adsTime += dt; else W.adsTime = 0;
   W.adsK = lerp(W.adsK, W.ads ? 1 : 0, Math.min(1, dt * 8));
-  const hasOptic = w.id === 'sniper' && P.scopeZoom >= 3;
+  const hasOptic = P.scopeZoom >= 3 && (w.id === 'sniper' || w.id === 'dmr' || w.id === 'ar' || w.id === 'lmg');
   const desiredScopeFov = hasOptic ? getSniperScopeFov() : w.adsFov;
   W.scopeFov = lerp(W.scopeFov, W.ads ? desiredScopeFov : CFG.fov, Math.min(1, dt * 8));
   if (Math.abs(W.scopeFov - (W.ads ? desiredScopeFov : CFG.fov)) < 0.1) W.scopeFov = W.ads ? desiredScopeFov : CFG.fov;
@@ -3504,6 +3542,9 @@ function placeUnit(u, idx) {
     P.meds = [1, 1, 2]; P.curMed = 1;
     $('healCastBar').style.display = 'none';
     equipPlayerWeapon(+$('selPrimary').value);
+    P.scopeZoom = +$('selOptic').value || 1;
+    W.scopeFov = CFG.fov; scoped = false;
+    $('scope').style.display = 'none'; $('cross').style.display = 'block';
     W.rec = 0; W.reloadT = 0;
     WEAPONS.forEach((w, i) => { W.ammo[i] = w.mag; W.res[i] = w.reserve; });
     syncStanceButtons();
@@ -5129,6 +5170,8 @@ function initLobbyUI() {
 
   document.querySelectorAll('[data-open-loadout]').forEach(btn => btn.addEventListener('click', openLoadout));
   $('loadoutCloseBtn').addEventListener('click', () => { $('loadoutModal').style.display = 'none'; });
+  $('selPrimary').addEventListener('change', () => { syncOpticOptions(); saveSelectedOptic(); });
+  $('selOptic').addEventListener('change', saveSelectedOptic);
   $('openCharacterBtn').addEventListener('click', openCharacterScreen);
   $('charCloseBtn').addEventListener('click', () => { $('characterModal').style.display = 'none'; });
   $('charSaveBtn').addEventListener('click', saveCharacterScreen);
