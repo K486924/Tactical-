@@ -1967,6 +1967,71 @@ const MAPS = [
       addBox(24, 0, -18, 5.0, 1.3, 1.0, MAT.damConcrete, 'concrete');
     }
   }
+  ,
+  {
+    id: 'redline',
+    name: 'Operation Redline — Highland FOB',
+    desc: 'Rolling highland terrain, a central ravine, split-level FOB buildings, trench lines and three attack routes.',
+    size: 240,
+    sky: 0x9ba9a6,
+    fogNear: 72,
+    fogFar: 220,
+    floorMat: MAT.mossMeadow,
+    heightAt(x, z) {
+      const ridgeA = 3.4 * Math.exp(-((x + 56) ** 2 / 1500 + (z + 24) ** 2 / 2300));
+      const ridgeB = 3.0 * Math.exp(-((x - 52) ** 2 / 1900 + (z - 42) ** 2 / 1700));
+      const ridgeC = 2.2 * Math.exp(-((x + 8) ** 2 / 2600 + (z - 78) ** 2 / 1200));
+      const ravine = 1.7 * Math.exp(-(x ** 2 / 900 + z ** 2 / 1900));
+      const waves = 0.9 * Math.sin(x * 0.035) * Math.cos(z * 0.027) + 0.55 * Math.sin((x + z) * 0.021);
+      const edge = clamp((120 - Math.max(Math.abs(x), Math.abs(z))) / 22, 0, 1);
+      return (ridgeA + ridgeB + ridgeC - ravine + waves) * edge;
+    },
+    spawns: {
+      A: [[-88, -82, -2.35], [-78, -88, -2.35], [-94, -70, -2.35], [-72, -96, -2.35], [-98, -82, -2.35]],
+      B: [[88, 82, 0.78], [78, 88, 0.78], [94, 70, 0.78], [72, 96, 0.78], [98, 82, 0.78]]
+    },
+    crates: [
+      { x: -52, y: 0, z: -28 }, { x: 0, y: 0, z: 0 },
+      { x: 54, y: 0, z: 36 }, { x: -12, y: 0, z: 72 }
+    ],
+    dummies: [[0, -18], [-18, 0], [18, 0], [-42, -48], [42, 48], [-62, 28], [64, -30]],
+    build() {
+      const h = (x, z) => this.heightAt(x, z);
+      // Perimeter barriers keep the fight inside the terrain bowl without flattening the hills.
+      addBox(0, h(0, -116), -116, 240, 13, 7, MAT.bunkerSteel, 'concrete');
+      addBox(0, h(0, 116), 116, 240, 13, 7, MAT.bunkerSteel, 'concrete');
+      addBox(-116, h(-116, 0), 0, 7, 13, 240, MAT.bunkerSteel, 'concrete');
+      addBox(116, h(116, 0), 0, 7, 13, 240, MAT.bunkerSteel, 'concrete');
+
+      // West FOB: a two-room low-profile compound with open firing lanes.
+      addBox(-48, h(-48, -20), -20, 25, 5.4, 1.2, MAT.concrete, 'concrete');
+      addBox(-48, h(-48, -20), -39, 25, 5.4, 1.2, MAT.concrete, 'concrete');
+      addBox(-60, h(-60, -29), -29, 1.2, 5.4, 20, MAT.concrete, 'concrete');
+      addBox(-36, h(-36, -29), -29, 1.2, 5.4, 20, MAT.concrete, 'concrete');
+      addBox(-48, h(-48, -29) + 5.4, -29, 25, 0.7, 20, MAT.bunkerSteel, 'metal', false);
+      addBox(-48, h(-48, -29), -29, 4.8, 0.55, 2.4, MAT.woodCrate, 'wood');
+
+      // East FOB: staggered containers and a raised overwatch platform.
+      addBox(48, h(48, 24), 24, 17, 4.4, 5.2, MAT.containerOlive, 'metal');
+      addBox(66, h(66, 18), 18, 17, 4.4, 5.2, MAT.containerRust, 'metal');
+      addBox(48, h(48, 36), 36, 17, 4.4, 5.2, MAT.containerRust, 'metal');
+      addSniperTower(72, 58, MAT.bunkerSteel);
+
+      // Three approach lanes: central ravine, north ridge and southern service road.
+      [[-18,-52,14,1.25,2.2],[8,-38,13,1.25,2.2],[28,-20,15,1.25,2.2],
+       [-22,42,16,1.1,2.0],[2,58,14,1.1,2.0],[26,72,16,1.1,2.0],
+       [-72,12,13,1.2,2.0],[-48,8,12,1.2,2.0],[54,-42,14,1.2,2.0]]
+        .forEach(([x,z,w,hh,d]) => addBox(x, h(x,z), z, w, hh, d, MAT.woodCrate, 'wood'));
+
+      // Broken trench segments and firing positions.
+      [[-8,-8,12,1.15,1.0],[10,10,12,1.15,1.0],[-28,20,10,1.15,1.0],[30,-8,10,1.15,1.0]]
+        .forEach(([x,z,w,hh,d]) => addBox(x, h(x,z), z, w, hh, d, MAT.bunkerSteel, 'concrete'));
+      [[-84,-28],[-82,12],[-22,-82],[22,88],[82,-18],[88,58]].forEach(([x,z]) => addTree(x,z,'jungle'));
+      addBox(-4, h(-4, 78), 78, 18, 2.2, 3.2, MAT.asphalt, 'concrete');
+      addBox(12, h(12, 78), 78, 7, 1.1, 3.2, MAT.trafficCone, 'concrete', false);
+    }
+  }
+
 ];
 
 /* ============================================================================
@@ -1991,7 +2056,8 @@ function spawnCratesForMap(mapDef) {
   mapDef.crates.forEach((c, idx) => {
     const ch = getChunk(c.x, c.z);
     const g = new THREE.Group();
-    g.position.set(c.x, c.y, c.z);
+    const groundY = mapDef.heightAt ? mapDef.heightAt(c.x, c.z) : c.y;
+    g.position.set(c.x, groundY, c.z);
 
     const tier = CRATE_STOCK_TIERS[idx % CRATE_STOCK_TIERS.length];
 
@@ -2018,7 +2084,7 @@ function spawnCratesForMap(mapDef) {
     ch.group.add(g);
 
     crates.push({
-      x: c.x, y: c.y, z: c.z,
+      x: c.x, y: groundY, z: c.z,
       group: g, crossGrp, crossMat, ring, lid,
       cd: 0, maxCd: 14,
       tierIdx: idx % CRATE_STOCK_TIERS.length,
@@ -2848,7 +2914,7 @@ function getFloorY(x, z) {
       if (Math.abs(x - cx) <= 10.6 && Math.abs(z - cz) <= 10.6) return -4.2;
     }
   }
-  return 0;
+  return curMap && curMap.heightAt ? curMap.heightAt(x, z) : 0;
 }
 
 function resolveCollisions(ent) {
@@ -3109,7 +3175,7 @@ function spawnBloodSpray(u, attacker = null, headshot = false) {
 }
 function createDummies(mapDef) {
   for (const pt of mapDef.dummies) {
-    const x = pt[0], y = pt.length === 3 ? pt[1] : 0, z = pt.length === 3 ? pt[2] : pt[1];
+    const x = pt[0], z = pt.length === 3 ? pt[2] : pt[1], y = pt.length === 3 ? pt[1] : getFloorY(x, z);
     const ch = getChunk(x, z);
     const g = new THREE.Group();
     const mat = new THREE.MeshLambertMaterial({ color: 0xdc2626 });
@@ -3427,7 +3493,7 @@ function placeUnit(u, idx) {
       if (md > best) { best = md; sp = c; }
     }
   }
-  u.x = sp[0]; u.z = sp[1]; u.y = 0; u.yaw = sp[2];
+  u.x = sp[0]; u.z = sp[1]; u.y = getFloorY(u.x, u.z); u.yaw = sp[2];
   u.hp = 100; u.alive = true; u.invuln = 1.6; u.stunT = 0; u.healCastT = 0;
   applyArmorSetup(u, u === P ? +$('selArmor').value : 1);
 
@@ -3500,6 +3566,145 @@ function hasLOS(a, t) {
   return true;
 }
 
+
+/* ============================================================================
+   TACTICAL NAVIGATION — tiled walkability grid + A* routing
+   Recast/Detour-inspired runtime layer. This is a lightweight native JS
+   fallback for the current single-file build, not the Recast WASM runtime.
+============================================================================ */
+let botNavGrid = null;
+
+function buildBotNavigationGrid(mapDef) {
+  const cell = 4, size = mapDef.size, count = Math.ceil(size / cell), origin = -size / 2;
+  const blocked = new Uint8Array(count * count);
+  const heights = new Float32Array(count * count);
+  const obstacles = boxes.filter(b => (b.max.y - b.min.y) > 1.25);
+  for (let gz = 0; gz < count; gz++) {
+    for (let gx = 0; gx < count; gx++) {
+      const idx = gz * count + gx;
+      const x = origin + (gx + 0.5) * cell, z = origin + (gz + 0.5) * cell;
+      heights[idx] = mapDef.heightAt ? mapDef.heightAt(x, z) : 0;
+      const half = cell * 0.38 + CFG.radius;
+      for (const b of obstacles) {
+        if (x + half > b.min.x && x - half < b.max.x && z + half > b.min.z && z - half < b.max.z) {
+          blocked[idx] = 1;
+          break;
+        }
+      }
+    }
+  }
+  botNavGrid = { cell, count, origin, blocked, heights };
+}
+
+function nearestOpenNavCell(x, z) {
+  if (!botNavGrid) return -1;
+  const g = botNavGrid, gx = clamp(Math.floor((x - g.origin) / g.cell), 0, g.count - 1);
+  const gz = clamp(Math.floor((z - g.origin) / g.cell), 0, g.count - 1);
+  let best = -1, bestD = Infinity;
+  for (let r = 0; r <= 7; r++) {
+    for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
+      if (r && Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
+      const nx = gx + dx, nz = gz + dz;
+      if (nx < 0 || nz < 0 || nx >= g.count || nz >= g.count) continue;
+      const idx = nz * g.count + nx;
+      if (g.blocked[idx]) continue;
+      const wx = g.origin + (nx + 0.5) * g.cell, wz = g.origin + (nz + 0.5) * g.cell;
+      const d = (wx - x) ** 2 + (wz - z) ** 2;
+      if (d < bestD) { bestD = d; best = idx; }
+    }
+    if (best >= 0) break;
+  }
+  return best;
+}
+
+function computeBotNavPath(fromX, fromZ, toX, toZ) {
+  const g = botNavGrid;
+  if (!g) return null;
+  const start = nearestOpenNavCell(fromX, fromZ), goal = nearestOpenNavCell(toX, toZ);
+  if (start < 0 || goal < 0 || start === goal) return null;
+  const total = g.count * g.count, costs = new Float32Array(total), parent = new Int32Array(total);
+  const closed = new Uint8Array(total);
+  costs.fill(Infinity); parent.fill(-1); costs[start] = 0;
+  const heap = [];
+  const gx = goal % g.count, gz = Math.floor(goal / g.count);
+  const heuristic = i => {
+    const x = i % g.count, z = Math.floor(i / g.count);
+    return Math.hypot(x - gx, z - gz);
+  };
+  const push = node => {
+    let i = heap.length; heap.push(node);
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (heap[p].f <= node.f) break;
+      heap[i] = heap[p]; i = p;
+    }
+    heap[i] = node;
+  };
+  const pop = () => {
+    const root = heap[0], last = heap.pop();
+    if (heap.length) {
+      let i = 0;
+      while (true) {
+        let c = i * 2 + 1;
+        if (c >= heap.length) break;
+        if (c + 1 < heap.length && heap[c + 1].f < heap[c].f) c++;
+        if (heap[c].f >= last.f) break;
+        heap[i] = heap[c]; i = c;
+      }
+      heap[i] = last;
+    }
+    return root;
+  };
+  push({ i: start, f: heuristic(start) });
+  const dirs = [[1,0,1],[-1,0,1],[0,1,1],[0,-1,1],[1,1,1.414],[-1,1,1.414],[1,-1,1.414],[-1,-1,1.414]];
+  let found = false, visits = 0;
+  while (heap.length && visits++ < total) {
+    const cur = pop().i;
+    if (closed[cur]) continue;
+    if (cur === goal) { found = true; break; }
+    closed[cur] = 1;
+    const cx = cur % g.count, cz = Math.floor(cur / g.count);
+    for (const [dx, dz, step] of dirs) {
+      const nx = cx + dx, nz = cz + dz;
+      if (nx < 0 || nz < 0 || nx >= g.count || nz >= g.count) continue;
+      const ni = nz * g.count + nx;
+      if (closed[ni] || g.blocked[ni]) continue;
+      if (dx && dz && (g.blocked[cz * g.count + nx] || g.blocked[nz * g.count + cx])) continue;
+      if (Math.abs(g.heights[ni] - g.heights[cur]) > 2.0) continue;
+      const ng = costs[cur] + step + Math.abs(g.heights[ni] - g.heights[cur]) * 0.7;
+      if (ng >= costs[ni]) continue;
+      costs[ni] = ng; parent[ni] = cur;
+      push({ i: ni, f: ng + heuristic(ni) });
+    }
+  }
+  if (!found) return null;
+  const path = [];
+  for (let at = goal; at !== start && at >= 0; at = parent[at]) {
+    const x = at % g.count, z = Math.floor(at / g.count);
+    path.push({ x: g.origin + (x + 0.5) * g.cell, z: g.origin + (z + 0.5) * g.cell });
+  }
+  path.reverse();
+  return path;
+}
+
+function getBotNavWaypoint(bot, target) {
+  if (!target || !botNavGrid) return null;
+  bot.navRefreshT = (bot.navRefreshT || 0) - (bot._navDt || 0);
+  const targetMoved = !bot.navGoal || Math.hypot(target.x - bot.navGoal.x, target.z - bot.navGoal.z) > 8;
+  if (!bot.navPath || bot.navRefreshT <= 0 || targetMoved) {
+    bot.navGoal = { x: target.x, z: target.z };
+    bot.navPath = computeBotNavPath(bot.x, bot.z, target.x, target.z) || [];
+    bot.navPathIndex = 0;
+    bot.navRefreshT = 0.85;
+  }
+  while (bot.navPathIndex < bot.navPath.length) {
+    const wp = bot.navPath[bot.navPathIndex];
+    if (Math.hypot(wp.x - bot.x, wp.z - bot.z) > 2.6) return wp;
+    bot.navPathIndex++;
+  }
+  return null;
+}
+
 function botShoot(b, t, d) {
   const w = WEAPONS[b.weaponIdx] || WEAPONS[0];
   b.cd = Math.max(0.11, (60 / w.rpm) * 1.45);
@@ -3544,6 +3749,7 @@ function updateBot(b, dt) {
     if (b.respawnT <= 0) placeUnit(b);
     return;
   }
+  b._navDt = dt;
   b.invuln -= dt;
   b.cd -= dt;
   b.scanT -= dt;
@@ -3617,7 +3823,13 @@ function updateBot(b, dt) {
       fwd = d > opt * 1.15 ? 1 : d < opt * 0.55 ? -0.65 : 0;
     } else {
       b.react = 0.35;
-      fwd = 1;
+      const navWaypoint = getBotNavWaypoint(b, t);
+      if (navWaypoint) {
+        b.yaw = Math.atan2(-(navWaypoint.x - b.x), -(navWaypoint.z - b.z));
+        fwd = 1;
+      } else {
+        fwd = 1;
+      }
     }
     if (b.strafeT <= 0) { b.strafe = Math.random() < 0.5 ? -1 : 1; b.strafeT = 1.1 + Math.random() * 1.4; }
     str = b.los ? b.strafe * 0.72 : 0;
@@ -4223,7 +4435,7 @@ function createScene() {
 
 function loadMap(def) {
   if (worldGroup) scene.remove(worldGroup);
-  if (floorMesh) scene.remove(floorMesh);
+  if (floorMesh) { scene.remove(floorMesh); if (floorMesh.geometry) floorMesh.geometry.dispose(); }
   for (const sh of shields) scene.remove(sh.mesh);
   for (const th of throwables) scene.remove(th.mesh);
   for (const fz of fireZones) disposeFireZone(fz);
@@ -4245,7 +4457,14 @@ function loadMap(def) {
   scene.background = new THREE.Color(def.sky);
   scene.fog = new THREE.Fog(def.sky, def.fogNear, def.fogFar);
 
-  floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(def.size, def.size), def.floorMat);
+  const floorGeometry = new THREE.PlaneGeometry(def.size, def.size, def.heightAt ? 96 : 1, def.heightAt ? 96 : 1);
+  if (def.heightAt) {
+    const fp = floorGeometry.attributes.position;
+    for (let i = 0; i < fp.count; i++) fp.setZ(i, def.heightAt(fp.getX(i), -fp.getY(i)));
+    fp.needsUpdate = true;
+    floorGeometry.computeVertexNormals();
+  }
+  floorMesh = new THREE.Mesh(floorGeometry, def.floorMat);
   floorMesh.rotation.x = -Math.PI / 2;
   floorMesh.receiveShadow = true;
   scene.add(floorMesh);
@@ -4254,6 +4473,7 @@ function loadMap(def) {
   addMapDetailPass(def);
   spawnCratesForMap(def);
   createDummies(def);
+  buildBotNavigationGrid(def);
   updateSpatialChunks(P.x, P.z);
 }
 
