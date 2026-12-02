@@ -456,8 +456,6 @@
         </div>
         <div id="mapDesc" style="font-size:11px;color:#94a3b8;margin-bottom:6px"></div>
 
-        <button class="btn-sec mode-loadout-btn" type="button" data-open-loadout>OPEN LOADOUT</button>
-
         <!-- TAB 1: BOT TDM -->
         <div id="tab-tdm">
           <div class="form-row"><span>Enemy Bots (<b id="vEnemy">4</b>)</span><input type="range" id="rEnemy" min="1" max="6" value="4"></div>
@@ -906,11 +904,18 @@ function applyOperatorAppearance(rig = playerRig) {
   rig.helmetMat.color.set(PROFILE.appearance.helmet || APPEARANCE_DEFAULTS.helmet);
   rig.visorMat.color.set(PROFILE.appearance.visor || APPEARANCE_DEFAULTS.visor);
 }
+function updateCharacterPreview() {
+  $('charPreviewName').textContent = PROFILE.name;
+  document.querySelector('.op-shoulders').style.background = $('charSuit').value;
+  document.querySelector('.op-vest').style.background = $('charVest').value;
+  document.querySelector('.op-helmet').style.background = $('charHelmet').value;
+  document.querySelector('.op-helmet').style.boxShadow = '0 0 0 2px ' + $('charVisor').value;
+}
 function openCharacterScreen() {
   const a = PROFILE.appearance || APPEARANCE_DEFAULTS;
   $('charSuit').value = a.suit; $('charVest').value = a.vest;
   $('charHelmet').value = a.helmet; $('charVisor').value = a.visor;
-  $('charPreviewName').textContent = PROFILE.name;
+  updateCharacterPreview();
   $('characterModal').style.display = 'flex';
 }
 function saveCharacterScreen() {
@@ -4907,7 +4912,8 @@ function initLobbyUI() {
   $('openCharacterBtn').addEventListener('click', openCharacterScreen);
   $('charCloseBtn').addEventListener('click', () => { $('characterModal').style.display = 'none'; });
   $('charSaveBtn').addEventListener('click', saveCharacterScreen);
-  $('charResetBtn').addEventListener('click', () => { $('charSuit').value=APPEARANCE_DEFAULTS.suit; $('charVest').value=APPEARANCE_DEFAULTS.vest; $('charHelmet').value=APPEARANCE_DEFAULTS.helmet; $('charVisor').value=APPEARANCE_DEFAULTS.visor; });
+  $('charResetBtn').addEventListener('click', () => { $('charSuit').value=APPEARANCE_DEFAULTS.suit; $('charVest').value=APPEARANCE_DEFAULTS.vest; $('charHelmet').value=APPEARANCE_DEFAULTS.helmet; $('charVisor').value=APPEARANCE_DEFAULTS.visor; updateCharacterPreview(); });
+  ['charSuit','charVest','charHelmet','charVisor'].forEach(id => $(id).addEventListener('change', updateCharacterPreview));
   $('openProfileBtn').addEventListener('click', () => {
     $('profNameInput').value = PROFILE.name;
     $('profIconSelect').value = PROFILE.icon;
