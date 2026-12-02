@@ -5102,6 +5102,7 @@ function renderProfileStatsGrid() {
 }
 
 function initLobbyUI() {
+  syncOpticOptions();
   const selMap = $('selMap');
   MAPS.forEach((m, i) => selMap.add(new Option(m.name, i)));
   $('mapDesc').textContent = MAPS[0].desc;
