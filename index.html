@@ -96,7 +96,11 @@
   #scope::before { width:1px; height:calc(var(--scope-radius) * 1.82); }
   #scope::after { height:1px; width:calc(var(--scope-radius) * 1.82); }
   #scopeInfo { position:absolute; left:50%; top:calc(50% + var(--scope-radius) + 17px); transform:translateX(-50%); color:#dbeafe; font:900 11px/1 monospace; letter-spacing:1.6px; text-shadow:0 1px 5px #000; white-space:nowrap; padding:6px 10px; border:1px solid rgba(170,190,205,.38); border-radius:4px; background:rgba(5,9,14,.82); }
-  body.scope-active #interactPrompt { opacity:0 !important; }
+  #scopeReticle { position:absolute; left:50%; top:50%; width:8px; height:8px; transform:translate(-50%,-50%); border:1px solid rgba(12,18,22,.9); border-radius:50%; box-shadow:0 0 0 1px rgba(235,240,242,.35), 0 0 3px #000; }
+  #scopeReticle::before, #scopeReticle::after { content:""; position:absolute; background:rgba(12,18,22,.9); box-shadow:0 0 1px rgba(255,255,255,.45); }
+  #scopeReticle::before { width:1px; height:18px; left:3px; top:-6px; }
+  #scopeReticle::after { height:1px; width:18px; top:3px; left:-6px; }
+  body.scope-active #interactPrompt, body.scope-active #hudWeapon, body.scope-active #hudVitals, body.scope-active #bLoot { opacity:0 !important; visibility:hidden !important; }
   .gun-silhouette { display:inline-block; width:30px; height:12px; vertical-align:-1px; margin-right:6px; opacity:.92; }
   #bWeapon .gun-silhouette { width:34px; height:13px; }
   .optic-tag { display:inline-block; margin-left:7px; color:#fbbf24; font:800 10px monospace; }
@@ -354,7 +358,7 @@
   <div class="ch-line" id="ch-right"></div>
   <div class="ch-line" id="ch-dot"></div>
 </div>
-<div id="scope"><div id="scopeInfo">3× OPTIC</div></div>
+<div id="scope"><div id="scopeReticle"></div><div id="scopeInfo">3× OPTIC</div></div>
 <div id="hit"></div>
 <div id="dmg"></div>
 <div id="flashOverlay"></div>
