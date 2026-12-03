@@ -4525,18 +4525,27 @@ function loadMap(def) {
 function renderGameFrame() {
   if (scoped && viewMode === 'fps' && scopeTarget && scopeLensMesh) {
     const oldFov = camera.fov, oldAspect = camera.aspect;
+    const oldRoll = camera.rotation.z;
     const oldViewVisible = viewGunGroup.visible;
     scopeLensMesh.visible = false;
     viewGunGroup.visible = false;
+
+    // Dedicated optic pass: slightly compress the vertical perspective and
+    // cant the sight picture, while leaving the normal world camera untouched.
     camera.fov = W.scopeFov;
     camera.aspect = 1;
+    camera.rotation.z = oldRoll + 0.035;
     camera.updateProjectionMatrix();
+    camera.projectionMatrix.elements[5] *= 0.80;
+
     renderer.setRenderTarget(scopeTarget);
     renderer.clear();
     renderer.render(scene, camera);
     renderer.setRenderTarget(null);
+
     camera.fov = oldFov;
     camera.aspect = oldAspect;
+    camera.rotation.z = oldRoll;
     camera.updateProjectionMatrix();
     viewGunGroup.visible = oldViewVisible;
     scopeLensMesh.visible = true;
