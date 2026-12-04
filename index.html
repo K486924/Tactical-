@@ -3059,14 +3059,27 @@ function syncStanceButtons() {
   $('bPeekR').classList.toggle('on', P.peek === 1);
 }
 
+let lookAccX = 0, lookAccY = 0;
+
 function updatePlayer(dt) {
   const sensitivityFov = scoped ? W.scopeFov : camera.fov;
   const zoomFactor = CFG.fov / Math.max(5, sensitivityFov);
   const sc = 1 / Math.pow(zoomFactor, 0.6);
   const stunTurn = P.stunT > 0 ? 0.45 : 1.0;
-  P.yaw -= input.lookDX * sc * stunTurn;
-  P.pitch = clamp(P.pitch - input.lookDY * sc * stunTurn, -CFG.pitchLimit, CFG.pitchLimit);
+  lookAccX += input.lookDX;
+  lookAccY += input.lookDY;
   input.lookDX = input.lookDY = 0;
+  const lookSmooth = scoped ? 0.45 : (W.ads ? 0.65 : 1.0);
+  if (scoped && Math.hypot(lookAccX, lookAccY) < 0.7) {
+    // Ignore sub-pixel resting-thumb noise without losing larger accumulated drags.
+  } else {
+    const lookOutX = lookAccX * lookSmooth;
+    const lookOutY = lookAccY * lookSmooth;
+    lookAccX -= lookOutX;
+    lookAccY -= lookOutY;
+    P.yaw -= lookOutX * sc * stunTurn;
+    P.pitch = clamp(P.pitch - lookOutY * sc * stunTurn, -CFG.pitchLimit, CFG.pitchLimit);
+  }
 
   if (P.shieldCd > 0) P.shieldCd = Math.max(0, P.shieldCd - dt);
   if (P.stunT > 0) P.stunT = Math.max(0, P.stunT - dt);
