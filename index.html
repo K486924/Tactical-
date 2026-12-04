@@ -2141,7 +2141,7 @@ function claimCrateForUnit(cr, u) {
   }
 
   if (u === P) {
-    if (st.scope) { P.scopeZoom = st.scope; hudAmmoKey = ''; }
+    if (st.scope) { P.optics.sniper = st.scope; hudAmmoKey = ''; }
     WEAPONS.forEach((w, idx) => { W.res[idx] = w.reserve; });
     P.grenades[P.curThrow] = Math.min(3, P.grenades[P.curThrow] + 1);
     SFX.crateOpen({ x: u.x, y: (u.y || 0) + 0.6, z: u.z });
@@ -2723,7 +2723,13 @@ function weaponSilhouette(id) {
   };
   return '<svg class="gun-silhouette" viewBox="0 0 56 18" aria-hidden="true"><path d="' + (shapes[id] || shapes.ar) + '" fill="currentColor"/><path d="M21 12l2 5h5l-1-5" fill="currentColor"/></svg>';
 }
-function getSniperScopeFov() { return clamp(CFG.fov / Math.max(1, P.scopeZoom), 8, CFG.fov); }
+function getCurrentOptic() {
+  const weaponId = WEAPONS[W.cur]?.id;
+  return Number(P.optics?.[weaponId]) || 1;
+}
+function getSniperScopeFov(zoom = getCurrentOptic()) {
+  return clamp(CFG.fov / Math.max(1, zoom), 8, CFG.fov);
+}
 
 function equipPlayerWeapon(idx) {
   W.cur = clamp(idx, 0, WEAPONS.length - 1);
@@ -2731,7 +2737,7 @@ function equipPlayerWeapon(idx) {
   W.cd = 0.22;
   const w = WEAPONS[W.cur];
   $('bWeapon').innerHTML = weaponSilhouette(w.id) + '<span>' + w.name + '</span>';
-  $('bWeapon').title = w.name + (w.id === 'sniper' ? ' · ' + (P.scopeZoom > 1 ? P.scopeZoom + '× SCOPE' : 'IRON SIGHT') : '');
+  $('bWeapon').title = w.name + ' · ' + getCurrentOptic() + '× OPTIC';
   if (viewBodyMesh && viewBarrelMesh) {
     viewBodyMesh.material.color.setHex(w.color);
     viewBarrelMesh.scale.z = w.barrelLen / 0.34;
@@ -2948,7 +2954,7 @@ const P = {
   grenades: [2, 1, 1], curThrow: 0,
   meds: [1, 1, 2], curMed: 1,
   healCastT: 0, healCastMax: 1, healCastIdx: 1,
-  scopeZoom: 1
+  optics: { ar: 1, smg: 1, shotgun: 1, sniper: 6, lmg: 1, dmr: 4 }
 };
 let viewMode = 'fps';
 let scoped = false;
@@ -3432,12 +3438,14 @@ function updateWeapon(dt, elapsed) {
   if (W.ads && !wasAds) W.adsTime = 0;
   if (W.ads) W.adsTime += dt; else W.adsTime = 0;
   W.adsK = lerp(W.adsK, W.ads ? 1 : 0, Math.min(1, dt * 8));
-  const hasOptic = P.scopeZoom >= 3 && (w.id === 'sniper' || w.id === 'dmr' || w.id === 'ar' || w.id === 'lmg');
-  const desiredScopeFov = hasOptic ? getSniperScopeFov() : w.adsFov;
+  const opticZoom = getCurrentOptic();
+  const hasOptic = opticZoom >= 3 && (w.id === 'sniper' || w.id === 'dmr' || w.id === 'ar' || w.id === 'lmg');
+  const adsFovNow = hasOptic ? getSniperScopeFov(opticZoom) : w.adsFov / (1 + 0.35 * (opticZoom - 1));
+  const desiredScopeFov = hasOptic ? adsFovNow : adsFovNow;
   W.scopeFov = lerp(W.scopeFov, W.ads ? desiredScopeFov : CFG.fov, Math.min(1, dt * 8));
   if (Math.abs(W.scopeFov - (W.ads ? desiredScopeFov : CFG.fov)) < 0.1) W.scopeFov = W.ads ? desiredScopeFov : CFG.fov;
   const scopedNow = hasOptic && W.ads && W.adsK > 0.88 && viewMode === 'fps';
-  const targetFov = scopedNow ? CFG.fov : lerp(CFG.fov + (P.sprinting ? 6 : 0), w.adsFov, W.adsK);
+  const targetFov = scopedNow ? CFG.fov : lerp(CFG.fov + (P.sprinting ? 6 : 0), adsFovNow, W.adsK);
   camera.fov = lerp(camera.fov, targetFov, Math.min(1, dt * 8));
   if (Math.abs(camera.fov - targetFov) < 0.1) camera.fov = targetFov;
   camera.updateProjectionMatrix();
@@ -3482,7 +3490,7 @@ function updateWeapon(dt, elapsed) {
     $('cross').style.display = scoped ? 'none' : 'block';
     document.body.classList.toggle('scope-active', scoped);
   }
-  const opticLabel = P.scopeZoom >= 3 ? P.scopeZoom + '× MAGNIFIED OPTIC' : '1× REFLEX OPTIC';
+  const opticLabel = opticZoom >= 3 ? opticZoom + '× MAGNIFIED OPTIC' : opticZoom + '× CLOSE-COMBAT OPTIC';
   $('scopeInfo').textContent = opticLabel;
   viewGunGroup.visible = viewMode === 'fps' && !scoped;
   $('bWeapon').title = w.name + ' · ' + opticLabel;
@@ -3501,7 +3509,7 @@ function updateWeapon(dt, elapsed) {
   if (sKey !== hudAmmoKey) {
     hudAmmoKey = sKey;
     $('ammoMain').innerHTML = weaponSilhouette(w.id) + '<span>' + sKey + '</span>';
-    if (w.id === 'sniper') $('ammoMain').innerHTML += '<small class="optic-tag">' + (P.scopeZoom > 1 ? P.scopeZoom + '× SCOPE' : 'IRON SIGHT') + '</small>';
+    if (w.id === 'sniper') $('ammoMain').innerHTML += '<small class="optic-tag">' + (getCurrentOptic() > 1 ? getCurrentOptic() + '× SCOPE' : 'IRON SIGHT') + '</small>';
   }
   const thDef = THROW_TYPES[P.curThrow];
   const medDef = MED_TYPES[P.curMed];
@@ -3585,7 +3593,8 @@ function placeUnit(u, idx) {
     P.meds = [1, 1, 2]; P.curMed = 1;
     $('healCastBar').style.display = 'none';
     equipPlayerWeapon(+$('selPrimary').value);
-    P.scopeZoom = +$('selOptic').value || 1;
+    P.optics = { ar: 1, smg: 1, shotgun: 1, sniper: 6, lmg: 1, dmr: 4, ...(PROFILE.optics || {}) };
+    P.optics[WEAPONS[W.cur].id] = +$('selOptic').value || P.optics[WEAPONS[W.cur].id] || 1;
     W.scopeFov = CFG.fov; scoped = false;
     $('scope').style.display = 'none'; $('cross').style.display = 'block';
     W.rec = 0; W.reloadT = 0;
