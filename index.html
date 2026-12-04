@@ -3272,7 +3272,6 @@ function fireShot(w) {
   else if (P.stance === 'prone') sp *= 0.45;
   if (P.stunT > 0) sp *= 2.2;
 
-  const pit = camera.rotation.x, yaw = camera.rotation.y, cp = Math.cos(pit);
   _shotOrg.copy(camera.position);
 
   if (viewMode === 'fps') _mzPos.set(0.22, -0.15, -0.82).applyMatrix4(camera.matrixWorld);
@@ -3294,7 +3293,9 @@ function fireShot(w) {
   const pellets = w.pellets || 1;
 
   for (let p = 0; p < pellets; p++) {
-    _shotDir.set(-Math.sin(yaw) * cp, Math.sin(pit), -Math.cos(yaw) * cp);
+    // Use the camera's true world-forward vector so the ray passes through
+    // the exact screen-center reticle in both normal and magnified scope views.
+    camera.getWorldDirection(_shotDir);
     _shotDir.x += (Math.random() - 0.5) * 2 * sp;
     _shotDir.y += (Math.random() - 0.5) * 2 * sp;
     _shotDir.z += (Math.random() - 0.5) * 2 * sp;
@@ -3381,8 +3382,27 @@ function updateWeapon(dt, elapsed) {
   }
   const w = WEAPONS[W.cur], i = W.cur;
 
+  // A reload always drops the optic before the reload animation begins.
+  // Clear both toggle and mouse ADS sources so ADS cannot remain latched.
+  if (input.reload) {
+    input.reload = false;
+    if (W.reloadT <= 0 && W.ammo[i] < w.mag && W.res[i] > 0) {
+      W.reloadT = w.reload;
+      input.adsBtn = false;
+      input.adsMouse = false;
+      W.ads = false;
+      W.adsK = 0;
+      $('bAds').classList.remove('on');
+      $('scope').style.display = 'none';
+      $('cross').style.display = 'block';
+      document.body.classList.remove('scope-active');
+      scoped = false;
+      SFX.reload({ x: P.x, y: P.y + 1.1, z: P.z });
+    }
+  }
+
   const wasAds = W.ads;
-  W.ads = (input.adsBtn || input.adsMouse) && P.alive && !P.sprinting;
+  W.ads = (input.adsBtn || input.adsMouse) && P.alive && !P.sprinting && W.reloadT <= 0;
   if (W.ads && !wasAds) W.adsTime = 0;
   if (W.ads) W.adsTime += dt; else W.adsTime = 0;
   W.adsK = lerp(W.adsK, W.ads ? 1 : 0, Math.min(1, dt * 8));
@@ -3395,14 +3415,6 @@ function updateWeapon(dt, elapsed) {
   camera.fov = lerp(camera.fov, targetFov, Math.min(1, dt * 8));
   if (Math.abs(camera.fov - targetFov) < 0.1) camera.fov = targetFov;
   camera.updateProjectionMatrix();
-
-  if (input.reload) {
-    input.reload = false;
-    if (W.reloadT <= 0 && W.ammo[i] < w.mag && W.res[i] > 0) {
-      W.reloadT = w.reload;
-      SFX.reload({ x: P.x, y: P.y + 1.1, z: P.z });
-    }
-  }
   if (W.reloadT > 0) {
     W.reloadT -= dt;
     if (W.reloadT <= 0) {
@@ -4530,13 +4542,13 @@ function renderGameFrame() {
     scopeLensMesh.visible = false;
     viewGunGroup.visible = false;
 
-    // Dedicated optic pass: slightly compress the vertical perspective and
-    // cant the sight picture, while leaving the normal world camera untouched.
+    // Render a square, normally-proportioned magnified view for the optic.
+    // Do not scale the projection matrix: that visibly squashes characters
+    // and world geometry inside the scope.
     camera.fov = W.scopeFov;
     camera.aspect = 1;
     camera.rotation.z = oldRoll + 0.035;
     camera.updateProjectionMatrix();
-    camera.projectionMatrix.elements[5] *= 0.80;
 
     renderer.setRenderTarget(scopeTarget);
     renderer.clear();
@@ -4734,7 +4746,11 @@ function initInput() {
     P.curMed = (P.curMed + 1) % MED_TYPES.length;
     showToast(`Medical: ${MED_TYPES[P.curMed].name} (x${P.meds[P.curMed]})`);
   });
-  bindTap('bAds', b => { input.adsBtn = !input.adsBtn; b.classList.toggle('on', input.adsBtn); });
+  bindTap('bAds', b => {
+    if (W.reloadT > 0) return;
+    input.adsBtn = !input.adsBtn;
+    b.classList.toggle('on', input.adsBtn);
+  });
 
   const bMic = $('bMic');
   bMic.addEventListener('pointerdown', e => {
@@ -4792,7 +4808,7 @@ function initInput() {
   document.addEventListener('mousedown', e => {
     if (document.pointerLockElement !== $('game') || editing || lobbyOpen) return;
     if (e.button === 0) input.fireMouse = true;
-    else if (e.button === 2) input.adsMouse = true;
+    else if (e.button === 2 && W.reloadT <= 0) input.adsMouse = true;
   });
   document.addEventListener('mouseup', e => {
     if (e.button === 0) input.fireMouse = false;
