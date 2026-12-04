@@ -2728,7 +2728,9 @@ function getCurrentOptic() {
   return Number(P.optics?.[weaponId]) || 1;
 }
 function getSniperScopeFov(zoom = getCurrentOptic()) {
-  return clamp(CFG.fov / Math.max(1, zoom), 8, CFG.fov);
+  const apertureRatio = 0.58 * Math.min(innerWidth, innerHeight) / Math.max(1, innerHeight);
+  const half = Math.atan(Math.tan(THREE.MathUtils.degToRad(CFG.fov / 2)) * apertureRatio / Math.max(1, zoom));
+  return clamp(THREE.MathUtils.radToDeg(half * 2), 3, CFG.fov);
 }
 
 function equipPlayerWeapon(idx) {
@@ -3293,6 +3295,29 @@ const _shotDir = new THREE.Vector3(), _shotOrg = new THREE.Vector3(), _mzPos = n
 const _spreadRight = new THREE.Vector3(), _spreadUp = new THREE.Vector3(), _spreadForward = new THREE.Vector3();
 const rc = new THREE.Raycaster();
 
+function rayTerrain(origin, direction, maxDistance) {
+  if (!curMap || !curMap.heightAt) return Infinity;
+  let previousT = 0;
+  for (let t = 1; t <= maxDistance; t += 1) {
+    const x = origin.x + direction.x * t;
+    const y = origin.y + direction.y * t;
+    const z = origin.z + direction.z * t;
+    if (y <= getFloorY(x, z)) {
+      let low = previousT, high = t;
+      for (let i = 0; i < 5; i++) {
+        const mid = (low + high) * 0.5;
+        const mx = origin.x + direction.x * mid;
+        const my = origin.y + direction.y * mid;
+        const mz = origin.z + direction.z * mid;
+        if (my <= getFloorY(mx, mz)) high = mid; else low = mid;
+      }
+      return Math.max(0, high - 0.02);
+    }
+    previousT = t;
+  }
+  return Infinity;
+}
+
 function fireShot(w) {
   camera.updateMatrixWorld(true);
 
@@ -3339,7 +3364,10 @@ function fireShot(w) {
       const t = rayBox(_shotOrg, _shotDir, b, tWorld);
       if (t < tWorld) { tWorld = t; hitSurface = b.surface || 'concrete'; }
     }
-    if (_shotDir.y < 0) {
+    if (curMap && curMap.heightAt) {
+      const terrainHit = rayTerrain(_shotOrg, _shotDir, tWorld);
+      if (terrainHit < tWorld) { tWorld = terrainHit; hitSurface = 'sandstone'; }
+    } else if (_shotDir.y < 0) {
       const tg = -_shotOrg.y / _shotDir.y;
       if (tg > 0 && tg < tWorld) { tWorld = tg; hitSurface = 'sandstone'; }
     }
@@ -3441,7 +3469,7 @@ function updateWeapon(dt, elapsed) {
   const opticZoom = getCurrentOptic();
   const hasOptic = opticZoom >= 3 && (w.id === 'sniper' || w.id === 'dmr' || w.id === 'ar' || w.id === 'lmg');
   const adsFovNow = hasOptic ? getSniperScopeFov(opticZoom) : w.adsFov / (1 + 0.35 * (opticZoom - 1));
-  const desiredScopeFov = hasOptic ? adsFovNow : adsFovNow;
+  const desiredScopeFov = adsFovNow;
   W.scopeFov = lerp(W.scopeFov, W.ads ? desiredScopeFov : CFG.fov, Math.min(1, dt * 8));
   if (Math.abs(W.scopeFov - (W.ads ? desiredScopeFov : CFG.fov)) < 0.1) W.scopeFov = W.ads ? desiredScopeFov : CFG.fov;
   const scopedNow = hasOptic && W.ads && W.adsK > 0.88 && viewMode === 'fps';
@@ -4470,7 +4498,7 @@ function createScene() {
   scopeLensMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.0), new THREE.ShaderMaterial({
     uniforms: { scopeMap: { value: scopeTarget.texture } }, transparent: true, depthTest: false, depthWrite: false,
     vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
-    fragmentShader: 'uniform sampler2D scopeMap; varying vec2 vUv; void main(){ vec2 p=vUv-vec2(0.5); if(length(p)>0.29) discard; gl_FragColor=texture2D(scopeMap,vUv); }'
+    fragmentShader: 'uniform sampler2D scopeMap; varying vec2 vUv; void main(){ vec2 p=vUv-vec2(0.5); if(length(p)>0.5) discard; gl_FragColor=texture2D(scopeMap,vUv); }'
   }));
   scopeLensMesh.position.set(0, 0, -0.52);
   scopeLensMesh.renderOrder = 999;
@@ -4610,7 +4638,9 @@ function resizeGame() {
   if (scopeTarget) { const size = Math.max(256, Math.min(768, Math.round(Math.min(w, h) * 0.8))); scopeTarget.setSize(size, size); }
   if (scopeLensMesh) {
     const lensH = 2 * 0.52 * Math.tan(THREE.MathUtils.degToRad(CFG.fov / 2));
-    scopeLensMesh.scale.set(lensH * (w / h), lensH, 1);
+    const aperturePx = 0.58 * Math.min(w, h);
+    const side = lensH * (aperturePx / h);
+    scopeLensMesh.scale.set(side, side, 1);
   }
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, CFG.maxPixelRatio));
   renderer.setSize(w, h, false);
