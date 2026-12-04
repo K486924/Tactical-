@@ -3021,7 +3021,16 @@ function toggleView() {
 }
 
 function setStance(st) {
-  P.stance = P.stance === st ? 'stand' : st;
+  const nextStance = P.stance === st ? 'stand' : st;
+  // COD-style tactical slide: preserve forward sprint momentum when going prone.
+  const wasSprinting = P.sprinting || input.sprint || P.sprintLocked || keys.shift;
+  if (nextStance === 'prone' && wasSprinting && P.grounded && P.alive) {
+    const slideSpeed = CFG.sprint * 1.28;
+    P.slideVX = -Math.sin(P.yaw) * slideSpeed;
+    P.slideVZ = -Math.cos(P.yaw) * slideSpeed;
+    P.slideT = 0.72;
+  }
+  P.stance = nextStance;
   if (P.stance !== 'stand') {
     input.sprint = false;
     P.sprintLocked = false;
@@ -3075,9 +3084,10 @@ function updatePlayer(dt) {
   let mx = clamp(input.mx + keys.d - keys.a, -1, 1);
   let mz = clamp(input.mz + keys.w - keys.s, -1, 1);
 
-  // If PUBG sprint-lock is active and joystick isn't steering in another direction, keep running forward
-  const manualSteering = Math.hypot(input.mx, input.mz) > 0.14 || keys.w || keys.a || keys.s || keys.d;
-  if (P.sprintLocked && manualSteering) {
+  // Sprint-lock stays engaged while the player continues moving forward.
+  // Only deliberate sideways/backward steering cancels it.
+  const steerAwayFromLock = Math.abs(mx) > 0.22 || mz < -0.22 || keys.a || keys.d || keys.s;
+  if (P.sprintLocked && steerAwayFromLock) {
     P.sprintLocked = false;
     syncStanceButtons();
   }
@@ -3100,6 +3110,18 @@ function updatePlayer(dt) {
   const rx = Math.cos(P.yaw), rz = -Math.sin(P.yaw);
   P.x += (fx * mz + rx * mx) * speed * dt;
   P.z += (fz * mz + rz * mx) * speed * dt;
+
+  // Independent short-lived slide momentum, damped smoothly by ground friction.
+  if (P.slideT > 0 && P.stance === 'prone' && P.grounded) {
+    const slideDt = Math.min(dt, P.slideT);
+    P.x += (P.slideVX || 0) * slideDt;
+    P.z += (P.slideVZ || 0) * slideDt;
+    const friction = Math.exp(-3.4 * slideDt);
+    P.slideVX = (P.slideVX || 0) * friction;
+    P.slideVZ = (P.slideVZ || 0) * friction;
+    P.slideT = Math.max(0, P.slideT - dt);
+    if (P.slideT === 0) P.slideVX = P.slideVZ = 0;
+  }
   resolveCollisions(P);
 
   const prevY = P.y;
@@ -4626,11 +4648,8 @@ function initInput() {
   mz.addEventListener('pointerdown', e => {
     if (touches.move || editing || lobbyOpen) return;
     mz.setPointerCapture(e.pointerId);
-    // Cancel existing sprint lock when taking fresh control of joystick
-    if (P.sprintLocked) {
-      P.sprintLocked = false;
-      syncStanceButtons();
-    }
+    // Keep forward sprint-lock while the joystick is touched; it is cancelled
+    // later only if the player deliberately steers sideways or backward.
     touches.move = { id: e.pointerId, ox: e.clientX, oy: e.clientY, lockArmed: false };
     stick.style.left = e.clientX + 'px';
     stick.style.top = e.clientY + 'px';
