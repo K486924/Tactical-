@@ -2683,7 +2683,7 @@ const WEAPONS = [
   { id: 'dmr', name: 'MK14-EBR', cls: 'DMR', mag: 20, reserve: 90, rpm: 240, auto: false, pellets: 1, dmg: 48, headMul: 2.1, shieldMul: 1.5, reload: 2.1, range: 210,
     spreadHip: 0.042, spreadAds: 0.0012, kick: 0.025, kickYaw: 0.007, adsFov: 36, scope: false, color: 0x785b3a, barrelLen: 0.46, optRange: 70 }
 ];
-const W = { cur: 0, ammo: [], res: [], reloadT: 0, cd: 0, ads: false, adsK: 0, rec: 0, kick: 0, held: false, hitT: 0, adsTime: 0, scopeFov: CFG.fov };
+const W = { cur: 0, ammo: [], res: [], reloadT: 0, cd: 0, ads: false, adsK: 0, rec: 0, recYaw: 0, kick: 0, held: false, hitT: 0, adsTime: 0, scopeFov: CFG.fov };
 const OPTIC_CHOICES = {
   ar: [{z:1,n:'1× Red Dot'},{z:2,n:'2× Combat Optic'},{z:3,n:'3× Prismatic'}],
   smg: [{z:1,n:'1× Holographic'},{z:2,n:'2× Micro Magnifier'}],
@@ -3154,17 +3154,18 @@ const _camO = new THREE.Vector3(), _camD = new THREE.Vector3();
 function updateCamera() {
   const eyeY = P.y + P.h - CFG.eyeDrop;
   const pit = clamp(P.pitch + W.rec, -1.48, 1.48);
+  const aimYaw = P.yaw + W.recYaw;
   const rx = Math.cos(P.yaw), rz = -Math.sin(P.yaw);
   const peekShift = P.peekVal * 0.52;
   const rollAngle = -P.peekVal * 0.14;
 
-  const swayActive = W.ads && viewMode === 'fps';
-  const breathHold = swayActive && !P.moving && W.adsTime < 1.6;
-  const swayScale = swayActive ? (breathHold ? 0.12 : 1) : 0;
+  // Keep the optic picture completely still at rest: no idle breathing sway.
+  // Player look input and recoil remain active, so aiming still feels responsive.
+  const swayActive = W.ads && viewMode === 'fps' && !scoped;
   const breathClock = performance.now() * 0.001;
-  const swayPitch = Math.sin(breathClock * 1.35) * 0.0018 * swayScale;
-  const swayYaw = Math.cos(breathClock * 0.92) * 0.0014 * swayScale;
-  camera.rotation.set(pit + swayPitch, P.yaw + swayYaw, rollAngle);
+  const swayPitch = Math.sin(breathClock * 1.35) * 0.0018 * (swayActive ? 0.12 : 0);
+  const swayYaw = Math.cos(breathClock * 0.92) * 0.0014 * (swayActive ? 0.12 : 0);
+  camera.rotation.set(pit + swayPitch, aimYaw + swayYaw, rollAngle);
 
   if (viewMode === 'fps') {
     camera.position.set(P.x + rx * peekShift, eyeY, P.z + rz * peekShift);
@@ -3173,7 +3174,7 @@ function updateCamera() {
   } else {
     viewGunGroup.visible = false;
     const cp = Math.cos(pit);
-    _camD.set(Math.sin(P.yaw) * cp, -Math.sin(pit), Math.cos(P.yaw) * cp);
+    _camD.set(Math.sin(aimYaw) * cp, -Math.sin(pit), Math.cos(aimYaw) * cp);
     const shoulderOffset = (P.peekVal !== 0 ? P.peekVal * 0.75 : 0.55);
     _camO.set(P.x + rx * shoulderOffset, eyeY + 0.12, P.z + rz * shoulderOffset);
 
@@ -3283,6 +3284,7 @@ function updateDummies(dt) {
 }
 
 const _shotDir = new THREE.Vector3(), _shotOrg = new THREE.Vector3(), _mzPos = new THREE.Vector3(), _shotEnd = new THREE.Vector3();
+const _spreadRight = new THREE.Vector3(), _spreadUp = new THREE.Vector3(), _spreadForward = new THREE.Vector3();
 const rc = new THREE.Raycaster();
 
 function fireShot(w) {
@@ -3318,10 +3320,12 @@ function fireShot(w) {
     // Use the camera's true world-forward vector so the ray passes through
     // the exact screen-center reticle in both normal and magnified scope views.
     camera.getWorldDirection(_shotDir);
-    _shotDir.x += (Math.random() - 0.5) * 2 * sp;
-    _shotDir.y += (Math.random() - 0.5) * 2 * sp;
-    _shotDir.z += (Math.random() - 0.5) * 2 * sp;
-    _shotDir.normalize();
+    camera.matrixWorld.extractBasis(_spreadRight, _spreadUp, _spreadForward);
+    const spreadAngle = Math.random() * Math.PI * 2;
+    const spreadRadius = Math.sqrt(Math.random()) * sp;
+    _shotDir.addScaledVector(_spreadRight, Math.cos(spreadAngle) * spreadRadius)
+      .addScaledVector(_spreadUp, Math.sin(spreadAngle) * spreadRadius)
+      .normalize();
 
     let tWorld = w.range;
     let hitSurface = 'concrete';
@@ -3393,7 +3397,7 @@ function fireShot(w) {
 
   if (NET.peer && NET.conns.size) netBroadcast({ t: 'shotSfx', w: w.id, x: _mzPos.x, y: _mzPos.y, z: _mzPos.z });
   W.rec = Math.min(0.28, W.rec + w.kick * (1 - 0.42 * W.adsK));
-  P.yaw += (Math.random() - 0.5) * w.kickYaw * 2;
+  W.recYaw += (Math.random() - 0.5) * w.kickYaw * 2;
   W.kick = Math.min(0.11, W.kick * 2.5 + 0.022);
 }
 
@@ -3462,12 +3466,13 @@ function updateWeapon(dt, elapsed) {
   W.held = trig;
 
   W.rec = lerp(W.rec, 0, Math.min(1, dt * 7));
+  W.recYaw = lerp(W.recYaw, 0, Math.min(1, dt * 7));
   W.kick = lerp(W.kick, 0, Math.min(1, dt * 15));
 
   const k = W.adsK;
   const bobX = P.moving ? Math.cos(elapsed * (P.sprinting ? 13 : 8)) * 0.012 * (1 - k) : 0;
   const bobY = P.moving ? Math.abs(Math.sin(elapsed * (P.sprinting ? 13 : 8))) * 0.012 * (1 - k) : 0;
-  viewGunGroup.position.set(0.22 * (1 - k) + bobX, -0.2 + 0.065 * k - bobY, -0.48 + 0.05 * k + W.kick);
+  viewGunGroup.position.set(0.22 * (1 - k) + bobX, -0.2 + 0.132 * k - bobY, -0.48 + 0.05 * k + W.kick);
   viewGunGroup.rotation.z = P.sprinting ? 0.35 : 0;
 
   const wantScope = hasOptic && W.ads && k > 0.88 && viewMode === 'fps';
@@ -4569,7 +4574,7 @@ function renderGameFrame() {
     // and world geometry inside the scope.
     camera.fov = W.scopeFov;
     camera.aspect = 1;
-    camera.rotation.z = oldRoll + 0.035;
+    camera.rotation.z = oldRoll;
     camera.updateProjectionMatrix();
 
     renderer.setRenderTarget(scopeTarget);
