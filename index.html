@@ -2683,7 +2683,7 @@ const WEAPONS = [
   { id: 'dmr', name: 'MK14-EBR', cls: 'DMR', mag: 20, reserve: 90, rpm: 240, auto: false, pellets: 1, dmg: 48, headMul: 2.1, shieldMul: 1.5, reload: 2.1, range: 210,
     spreadHip: 0.042, spreadAds: 0.0012, kick: 0.025, kickYaw: 0.007, adsFov: 36, scope: false, color: 0x785b3a, barrelLen: 0.46, optRange: 70 }
 ];
-const W = { cur: 0, ammo: [], res: [], reloadT: 0, cd: 0, ads: false, adsK: 0, rec: 0, recYaw: 0, kick: 0, held: false, hitT: 0, adsTime: 0, scopeFov: CFG.fov };
+const W = { cur: 0, ammo: [], res: [], reloadT: 0, cd: 0, ads: false, adsK: 0, rec: 0, recYaw: 0, kick: 0, held: false, hitT: 0, adsTime: 0, scopeFov: CFG.fov, chPx: 0 };
 const OPTIC_CHOICES = {
   ar: [{z:1,n:'1× Red Dot'},{z:2,n:'2× Combat Optic'},{z:3,n:'3× Prismatic'}],
   smg: [{z:1,n:'1× Holographic'},{z:2,n:'2× Micro Magnifier'}],
@@ -3318,14 +3318,18 @@ function rayTerrain(origin, direction, maxDistance) {
   return Infinity;
 }
 
-function fireShot(w) {
-  camera.updateMatrixWorld(true);
-
+function currentWeaponSpread(w) {
   let sp = lerp(w.spreadHip, w.spreadAds, W.adsK);
   if (P.moving || !P.grounded) sp *= 1.55;
   else if (P.stance === 'crouch') sp *= 0.72;
   else if (P.stance === 'prone') sp *= 0.45;
   if (P.stunT > 0) sp *= 2.2;
+  return sp;
+}
+
+function fireShot(w) {
+  camera.updateMatrixWorld(true);
+  const sp = currentWeaponSpread(w);
 
   _shotOrg.copy(camera.position);
 
@@ -3527,11 +3531,13 @@ function updateWeapon(dt, elapsed) {
     $('hit').style.opacity = Math.max(0, W.hitT / 0.16);
   }
 
-  const spreadPx = Math.round((1 - k) * (P.moving ? 14 : 7));
-  $('ch-top').style.top = `${1 - spreadPx * 0.4}px`;
-  $('ch-bot').style.bottom = `${1 - spreadPx * 0.4}px`;
-  $('ch-left').style.left = `${1 - spreadPx * 0.4}px`;
-  $('ch-right').style.right = `${1 - spreadPx * 0.4}px`;
+  const spreadAngle = currentWeaponSpread(w);
+  const spreadPx = clamp(spreadAngle / Math.tan(THREE.MathUtils.degToRad(Math.max(5, camera.fov) / 2)) * (innerHeight / 2), 2, 60);
+  W.chPx = lerp(W.chPx, spreadPx, Math.min(1, dt * 14));
+  $('ch-top').style.top = `${1 - W.chPx * 0.4}px`;
+  $('ch-bot').style.bottom = `${1 - W.chPx * 0.4}px`;
+  $('ch-left').style.left = `${1 - W.chPx * 0.4}px`;
+  $('ch-right').style.right = `${1 - W.chPx * 0.4}px`;
 
   const sKey = W.reloadT > 0 ? `${w.name} RELOADING...` : `${w.name} [${w.cls}] ${W.ammo[i]}/${W.res[i]}`;
   if (sKey !== hudAmmoKey) {
