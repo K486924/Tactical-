@@ -5302,6 +5302,9 @@ function initLobbyUI() {
   $('mpJoinBtn').addEventListener('click', () => {
     const code = $('mpJoinInput').value.trim();
     if (!code) { showToast('Enter a valid Room ID'); return; }
+    // Request fullscreen directly inside the Join tap. Browsers require a
+    // user gesture, so waiting for the asynchronous PeerJS connection is too late.
+    enterDeployFullscreen();
     netInit(false, code);
   });
   $('mpLeaveBtn').addEventListener('click', netCleanup);
