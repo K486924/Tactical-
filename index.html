@@ -3041,17 +3041,15 @@ function setStance(st) {
     };
   }
 
-  // COD-style tactical slide: preserve forward sprint momentum when going prone.
+  // Tactical slide: entering prone from a sprint starts a short speed boost.
   const wasSprinting = P.sprinting || input.sprint || P.sprintLocked || keys.shift;
   if (nextStance === 'prone' && wasSprinting && P.grounded && P.alive) {
-    const slideSpeed = CFG.sprint * 1.28;
-    P.slideVX = -Math.sin(P.yaw) * slideSpeed;
-    P.slideVZ = -Math.cos(P.yaw) * slideSpeed;
     P.slideT = 0.72;
+    P.slideVX = P.slideVZ = 0;
   }
 
   P.stance = nextStance;
-  if (nextStance === 'stand' && previousStance === 'prone') {
+  if (nextStance === 'stand' && previousStance !== 'stand') {
     const resume = P.proneSprintResume;
     if (resume) {
       input.sprint = !!resume.toggle;
@@ -3145,6 +3143,12 @@ function updatePlayer(dt) {
   P.moving = len > 0.1;
 
   let speed = P.stance === 'prone' ? CFG.prone : P.stance === 'crouch' ? CFG.crouch : P.sprinting ? CFG.sprint : CFG.walk;
+  // A prone slide starts at +200% movement speed (3x normal prone speed),
+  // then eases smoothly back to normal over the 0.72s slide window.
+  const slideBoost = P.stance === 'prone' && P.grounded && P.slideT > 0
+    ? 1 + 2 * clamp(P.slideT / 0.72, 0, 1)
+    : 1;
+  speed *= slideBoost;
   if (W.ads || P.healCastT > 0) speed *= 0.6;
   if (P.stunT > 0) speed *= 0.48;
 
@@ -3153,14 +3157,8 @@ function updatePlayer(dt) {
   P.x += (fx * mz + rx * mx) * speed * dt;
   P.z += (fz * mz + rz * mx) * speed * dt;
 
-  // Independent short-lived slide momentum, damped smoothly by ground friction.
-  if (P.slideT > 0 && P.stance === 'prone' && P.grounded) {
-    const slideDt = Math.min(dt, P.slideT);
-    P.x += (P.slideVX || 0) * slideDt;
-    P.z += (P.slideVZ || 0) * slideDt;
-    const friction = Math.exp(-3.4 * slideDt);
-    P.slideVX = (P.slideVX || 0) * friction;
-    P.slideVZ = (P.slideVZ || 0) * friction;
+  // Advance the slide timer after applying this frame's eased speed boost.
+  if (P.slideT > 0) {
     P.slideT = Math.max(0, P.slideT - dt);
     if (P.slideT === 0) P.slideVX = P.slideVZ = 0;
   }
@@ -4828,12 +4826,14 @@ function initInput() {
 
   bindTap('bJump', () => { input.jump = true; });
   bindTap('bSprint', () => {
+    // Leaving prone through the sprint button must use the stance transition
+    // so a previously locked sprint can be restored correctly.
+    if (P.stance !== 'stand') setStance('stand');
     if (P.sprintLocked || input.sprint) {
       P.sprintLocked = false;
       input.sprint = false;
     } else {
       input.sprint = true;
-      P.stance = 'stand';
     }
     syncStanceButtons();
   });
