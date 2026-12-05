@@ -4559,12 +4559,12 @@ function createScene() {
     new THREE.TorusGeometry(0.027, 0.004, 8, 28),
     new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.72, roughness: 0.32 })
   );
-  sightRing.position.set(0, 0.091, -0.05);
+  sightRing.position.set(0, 0.068, -0.05);
   const redDot = new THREE.Mesh(
     new THREE.SphereGeometry(0.0045, 8, 8),
     new THREE.MeshBasicMaterial({ color: 0xff3030, toneMapped: false })
   );
-  redDot.position.set(0, 0.091, -0.05);
+  redDot.position.set(0, 0.068, -0.05);
   muzzleMesh = new THREE.Mesh(new THREE.SphereGeometry(0.075, 6, 6), new THREE.MeshBasicMaterial({ color: 0xfde047 }));
   muzzleMesh.position.set(0, 0.025, -0.58);
   muzzleMesh.visible = false;
