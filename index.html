@@ -3029,7 +3029,18 @@ function toggleView() {
 }
 
 function setStance(st) {
-  const nextStance = P.stance === st ? 'stand' : st;
+  const previousStance = P.stance;
+  const nextStance = previousStance === st ? 'stand' : st;
+
+  // Remember the two toggle-based sprint modes while prone. Keyboard Shift
+  // remains naturally held/released through keys.shift and needs no snapshot.
+  if (nextStance === 'prone' && previousStance !== 'prone') {
+    P.proneSprintResume = {
+      toggle: !!input.sprint,
+      locked: !!P.sprintLocked
+    };
+  }
+
   // COD-style tactical slide: preserve forward sprint momentum when going prone.
   const wasSprinting = P.sprinting || input.sprint || P.sprintLocked || keys.shift;
   if (nextStance === 'prone' && wasSprinting && P.grounded && P.alive) {
@@ -3038,8 +3049,16 @@ function setStance(st) {
     P.slideVZ = -Math.cos(P.yaw) * slideSpeed;
     P.slideT = 0.72;
   }
+
   P.stance = nextStance;
-  if (P.stance !== 'stand') {
+  if (nextStance === 'stand' && previousStance === 'prone') {
+    const resume = P.proneSprintResume;
+    if (resume) {
+      input.sprint = !!resume.toggle;
+      P.sprintLocked = !!resume.locked;
+    }
+    P.proneSprintResume = null;
+  } else if (nextStance !== 'stand') {
     input.sprint = false;
     P.sprintLocked = false;
   }
@@ -4530,14 +4549,24 @@ function createScene() {
   viewBodyMesh = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.095, 0.52), bodyMat);
   viewBarrelMesh = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.025, 0.34), accentMat);
   viewBarrelMesh.position.set(0, 0.025, -0.38);
-  const optic = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.045, 0.14), accentMat);
-  optic.position.set(0, 0.068, -0.05);
-  const redDot = new THREE.Mesh(new THREE.SphereGeometry(0.008, 6, 6), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
-  redDot.position.set(0, 0.068, -0.05);
+  // Default close-combat optic: an actually open reflex/red-dot sight.
+  // The circular aperture stays clear; only the fine red aiming dot sits in its centre.
+  const sightMount = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.018, 0.075), accentMat);
+  sightMount.position.set(0, 0.058, -0.05);
+  const sightRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.027, 0.004, 8, 28),
+    new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.72, roughness: 0.32 })
+  );
+  sightRing.position.set(0, 0.091, -0.05);
+  const redDot = new THREE.Mesh(
+    new THREE.SphereGeometry(0.0045, 8, 8),
+    new THREE.MeshBasicMaterial({ color: 0xff3030, toneMapped: false })
+  );
+  redDot.position.set(0, 0.091, -0.05);
   muzzleMesh = new THREE.Mesh(new THREE.SphereGeometry(0.075, 6, 6), new THREE.MeshBasicMaterial({ color: 0xfde047 }));
   muzzleMesh.position.set(0, 0.025, -0.58);
   muzzleMesh.visible = false;
-  viewGunGroup.add(viewBodyMesh, viewBarrelMesh, optic, redDot, muzzleMesh);
+  viewGunGroup.add(viewBodyMesh, viewBarrelMesh, sightMount, sightRing, redDot, muzzleMesh);
   camera.add(viewGunGroup);
   scene.add(camera);
 
