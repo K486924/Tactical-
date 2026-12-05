@@ -3144,7 +3144,7 @@ function updatePlayer(dt) {
   if (len > 1) { mx /= len; mz /= len; }
 
   P.sprinting = (P.sprintLocked || input.sprint || keys.shift) && mz > 0.35 && P.stance === 'stand' && !W.ads && P.stunT <= 0 && P.healCastT <= 0;
-  P.moving = len > 0.1;
+  P.moving = len > 0.1 || P.slideT > 0;
 
   const fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw);
   const rx = Math.cos(P.yaw), rz = -Math.sin(P.yaw);
