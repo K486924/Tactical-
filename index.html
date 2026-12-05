@@ -3127,8 +3127,10 @@ function updatePlayer(dt) {
   // Sprint-lock stays engaged while the player continues moving forward.
   // Only deliberate sideways/backward steering cancels it.
   const steerAwayFromLock = Math.abs(mx) > 0.22 || mz < -0.22 || keys.a || keys.d || keys.s;
-  if (P.sprintLocked && steerAwayFromLock) {
+  if (steerAwayFromLock && (P.sprintLocked || (P.stance === 'prone' && P.proneSprintResume?.locked))) {
     P.sprintLocked = false;
+    // Steering away while prone deliberately cancels a saved sprint-lock too.
+    if (P.proneSprintResume) P.proneSprintResume.locked = false;
     syncStanceButtons();
   }
   if (P.sprintLocked && P.stance === 'stand' && !W.ads && P.stunT <= 0 && P.healCastT <= 0) {
