@@ -4826,9 +4826,14 @@ function initInput() {
 
   bindTap('bJump', () => { input.jump = true; });
   bindTap('bSprint', () => {
-    // Leaving prone through the sprint button must use the stance transition
-    // so a previously locked sprint can be restored correctly.
-    if (P.stance !== 'stand') setStance('stand');
+    // Standing up from prone restores the sprint state that was active before
+    // going prone; do not immediately toggle that restored state back off.
+    if (P.stance === 'prone') {
+      setStance('stand');
+      syncStanceButtons();
+      return;
+    }
+    if (P.stance === 'crouch') setStance('stand');
     if (P.sprintLocked || input.sprint) {
       P.sprintLocked = false;
       input.sprint = false;
