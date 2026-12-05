@@ -3031,21 +3031,27 @@ function toggleView() {
 function setStance(st) {
   const previousStance = P.stance;
   const nextStance = previousStance === st ? 'stand' : st;
+  if (P.slideT > 0 && nextStance !== 'prone') return;
 
-  // Remember the two toggle-based sprint modes while prone. Keyboard Shift
-  // remains naturally held/released through keys.shift and needs no snapshot.
+  const wasSprinting = P.sprinting || input.sprint || P.sprintLocked || !!keys.shift;
   if (nextStance === 'prone' && previousStance !== 'prone') {
-    P.proneSprintResume = {
-      toggle: !!input.sprint,
-      locked: !!P.sprintLocked
-    };
-  }
-
-  // Tactical slide: entering prone from a sprint starts a short speed boost.
-  const wasSprinting = P.sprinting || input.sprint || P.sprintLocked || keys.shift;
-  if (nextStance === 'prone' && wasSprinting && P.grounded && P.alive) {
-    P.slideT = 0.72;
-    P.slideVX = P.slideVZ = 0;
+    P.proneSprintResume = { toggle: !!input.sprint, locked: !!P.sprintLocked };
+    if (wasSprinting && P.grounded && P.alive) {
+      // Lock the slide to the current travel direction so releasing the stick
+      // doesn't cancel the momentum. Sprint-lock naturally supplies forward.
+      let sx = clamp(input.mx + keys.d - keys.a, -1, 1);
+      let sz = clamp(input.mz + keys.w - keys.s, -1, 1);
+      if (P.sprintLocked && P.stance === 'stand') { sx = 0; sz = 1; }
+      const sl = Math.hypot(sx, sz);
+      if (sl > 0.12) { sx /= sl; sz /= sl; }
+      else { sx = 0; sz = 1; }
+      const fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw);
+      const rx = Math.cos(P.yaw), rz = -Math.sin(P.yaw);
+      const dx = fx * sz + rx * sx, dz = fz * sz + rz * sx;
+      const dl = Math.hypot(dx, dz) || 1;
+      P.slideDirX = dx / dl; P.slideDirZ = dz / dl;
+      P.slideT = 0.82;
+    }
   }
 
   P.stance = nextStance;
@@ -3056,9 +3062,7 @@ function setStance(st) {
       P.sprintLocked = !!resume.locked;
     }
     P.proneSprintResume = null;
-  } else if (nextStance !== 'stand') {
-    input.sprint = false;
-    P.sprintLocked = false;
+    P.slideT = 0;
   }
   syncStanceButtons();
 }
@@ -3142,25 +3146,32 @@ function updatePlayer(dt) {
   P.sprinting = (P.sprintLocked || input.sprint || keys.shift) && mz > 0.35 && P.stance === 'stand' && !W.ads && P.stunT <= 0 && P.healCastT <= 0;
   P.moving = len > 0.1;
 
-  let speed = P.stance === 'prone' ? CFG.prone : P.stance === 'crouch' ? CFG.crouch : P.sprinting ? CFG.sprint : CFG.walk;
-  // A prone slide starts at +200% movement speed (3x normal prone speed),
-  // then eases smoothly back to normal over the 0.72s slide window.
-  const slideBoost = P.stance === 'prone' && P.grounded && P.slideT > 0
-    ? 1 + 2 * clamp(P.slideT / 0.72, 0, 1)
-    : 1;
-  speed *= slideBoost;
-  if (W.ads || P.healCastT > 0) speed *= 0.6;
-  if (P.stunT > 0) speed *= 0.48;
-
   const fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw);
   const rx = Math.cos(P.yaw), rz = -Math.sin(P.yaw);
-  P.x += (fx * mz + rx * mx) * speed * dt;
-  P.z += (fz * mz + rz * mx) * speed * dt;
-
-  // Advance the slide timer after applying this frame's eased speed boost.
-  if (P.slideT > 0) {
+  if (P.slideT > 0 && P.stance === 'prone' && P.grounded) {
+    // Slide at 200% of sprint speed initially, easing down to sprint speed.
+    const slideProgress = 1 - clamp(P.slideT / 0.82, 0, 1);
+    const slideSpeed = CFG.sprint * (2 - slideProgress);
+    P.x += P.slideDirX * slideSpeed * dt;
+    P.z += P.slideDirZ * slideSpeed * dt;
     P.slideT = Math.max(0, P.slideT - dt);
-    if (P.slideT === 0) P.slideVX = P.slideVZ = 0;
+    if (P.slideT <= 0.0001) {
+      P.slideT = 0;
+      P.stance = 'stand';
+      const resume = P.proneSprintResume;
+      if (resume) {
+        input.sprint = !!resume.toggle;
+        P.sprintLocked = !!resume.locked;
+      }
+      P.proneSprintResume = null;
+      syncStanceButtons();
+    }
+  } else {
+    let speed = P.stance === 'prone' ? CFG.prone : P.stance === 'crouch' ? CFG.crouch : P.sprinting ? CFG.sprint : CFG.walk;
+    if (W.ads || P.healCastT > 0) speed *= 0.6;
+    if (P.stunT > 0) speed *= 0.48;
+    P.x += (fx * mz + rx * mx) * speed * dt;
+    P.z += (fz * mz + rz * mx) * speed * dt;
   }
   resolveCollisions(P);
 
@@ -3655,6 +3666,7 @@ function placeUnit(u, idx) {
   if (u === P) {
     P.pitch = 0; P.vy = 0; P.stance = 'stand'; P.h = CFG.standH; P.peek = P.peekVal = 0;
     P.sprintLocked = false;
+    P.slideT = 0; P.slideDirX = P.slideDirZ = 0; P.proneSprintResume = null;
     P.flashT = 0; P.grenades = [2, 1, 1]; P.curThrow = +$('selThrowable').value;
     P.meds = [1, 1, 2]; P.curMed = 1;
     $('healCastBar').style.display = 'none';
