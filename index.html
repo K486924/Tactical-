@@ -1103,7 +1103,7 @@ const SURFACE_DEBRIS = {
    5. SPATIAL CHUNK LOADING MANAGER & WORLD GEOMETRY SYSTEM
 ============================================================================ */
 let renderer, scene, camera, viewGunGroup, muzzleMesh;
-let scopeTarget = null, scopeLensMesh = null;
+let scopeTarget = null, scopeLensMesh = null, scopeCamera = null;
 let playerMesh, playerRig, bodyMesh, headMesh, vestMesh, tpsGunMesh;
 
 /* ============================================================================
@@ -4544,6 +4544,10 @@ function createScene() {
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(CFG.fov, 1, 0.05, 260);
   camera.rotation.order = 'YXZ';
+  // A dedicated camera keeps the magnified optic pass in lockstep with the live view
+  // without temporarily mutating the gameplay camera's projection or transform.
+  scopeCamera = new THREE.PerspectiveCamera(CFG.fov, 1, 0.05, 260);
+  scopeCamera.rotation.order = 'YXZ';
   scopeTarget = new THREE.WebGLRenderTarget(512, 512, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, format: THREE.RGBAFormat, depthBuffer: true });
   scopeLensMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.0), new THREE.ShaderMaterial({
     uniforms: { scopeMap: { value: scopeTarget.texture } }, transparent: true, depthTest: false, depthWrite: false,
@@ -4659,30 +4663,29 @@ function loadMap(def) {
 }
 
 function renderGameFrame() {
-  if (scoped && viewMode === 'fps' && scopeTarget && scopeLensMesh) {
-    const oldFov = camera.fov, oldAspect = camera.aspect;
-    const oldRoll = camera.rotation.z;
+  if (scoped && viewMode === 'fps' && scopeTarget && scopeLensMesh && scopeCamera) {
     const oldViewVisible = viewGunGroup.visible;
     scopeLensMesh.visible = false;
     viewGunGroup.visible = false;
 
-    // Render a square, normally-proportioned magnified view for the optic.
-    // Do not scale the projection matrix: that visibly squashes characters
-    // and world geometry inside the scope.
-    camera.fov = W.scopeFov;
-    camera.aspect = 1;
-    camera.rotation.z = oldRoll;
-    camera.updateProjectionMatrix();
+    // Copy the exact current gameplay-camera pose every frame. The optic has its
+    // own square projection, so zoom rendering cannot leave the main camera stale.
+    camera.updateMatrixWorld(true);
+    scopeCamera.position.copy(camera.position);
+    scopeCamera.quaternion.copy(camera.quaternion);
+    scopeCamera.fov = W.scopeFov;
+    scopeCamera.aspect = 1;
+    scopeCamera.near = camera.near;
+    scopeCamera.far = camera.far;
+    scopeCamera.updateProjectionMatrix();
+    scopeCamera.updateMatrixWorld(true);
+    scene.updateMatrixWorld(true);
 
     renderer.setRenderTarget(scopeTarget);
     renderer.clear();
-    renderer.render(scene, camera);
+    renderer.render(scene, scopeCamera);
     renderer.setRenderTarget(null);
 
-    camera.fov = oldFov;
-    camera.aspect = oldAspect;
-    camera.rotation.z = oldRoll;
-    camera.updateProjectionMatrix();
     viewGunGroup.visible = oldViewVisible;
     scopeLensMesh.visible = true;
     renderer.render(scene, camera);
