@@ -114,6 +114,12 @@
     position: fixed; inset: 0; pointer-events: none; opacity: 0; z-index: 8;
     background: #ffffff;
   }
+  #deathOverlay {
+    position: fixed; inset: 0; pointer-events: none; opacity: 0; z-index: 8;
+    background: #000;
+    transition: opacity 0.28s ease;
+  }
+  #deathOverlay.active { opacity: 1; }
 
   /* Customizable HUD Buttons */
   .hudel {
@@ -362,6 +368,7 @@
 <div id="hit"></div>
 <div id="dmg"></div>
 <div id="flashOverlay"></div>
+<div id="deathOverlay" aria-hidden="true"></div>
 <div id="interactPrompt"></div>
 <div id="healCastBar"><div id="healCastLabel">APPLYING BANDAGE...</div><div id="healCastFill"></div></div>
 <div id="respawnMsg"></div>
@@ -3184,10 +3191,26 @@ function updatePlayer(dt) {
       ground = Math.max(ground, b.max.y);
     }
   }
-  if (input.jump && P.grounded && P.stance !== 'prone') {
-    P.vy = CFG.jump;
-    P.grounded = false;
-    if (P.stance === 'crouch') { P.stance = 'stand'; syncStanceButtons(); }
+  if (input.jump && P.grounded) {
+    const slideJump = P.slideT > 0 && P.stance === 'prone';
+    if (slideJump) {
+      // Slide-jump is tuned for 20% more apex height. Since jump height is
+      // proportional to velocity squared, scale launch velocity by sqrt(1.2).
+      P.slideT = 0;
+      P.stance = 'stand';
+      const resume = P.proneSprintResume;
+      if (resume) {
+        input.sprint = !!resume.toggle;
+        P.sprintLocked = !!resume.locked;
+      }
+      P.proneSprintResume = null;
+      P.vy = CFG.jump * Math.sqrt(1.2);
+      syncStanceButtons();
+    } else if (P.stance !== 'prone') {
+      P.vy = CFG.jump;
+      if (P.stance === 'crouch') { P.stance = 'stand'; syncStanceButtons(); }
+    }
+    if (slideJump || P.stance !== 'prone') P.grounded = false;
   }
   input.jump = false;
 
@@ -3664,6 +3687,7 @@ function placeUnit(u, idx) {
   applyArmorSetup(u, u === P ? +$('selArmor').value : 1);
 
   if (u === P) {
+    $('deathOverlay').classList.remove('active');
     P.pitch = 0; P.vy = 0; P.stance = 'stand'; P.h = CFG.standH; P.peek = P.peekVal = 0;
     P.sprintLocked = false;
     P.slideT = 0; P.slideDirX = P.slideDirZ = 0; P.proneSprintResume = null;
@@ -3714,6 +3738,11 @@ function damageUnit(u, dmg, att, weaponLabel = 'RIFLE', headshot = false) {
   u.alive = false;
   u.deaths++;
   u.respawnT = 3.0;
+  if (u === P) {
+    releaseInputs();
+    $('deathOverlay').classList.add('active');
+    $('respawnMsg').textContent = 'ELIMINATED';
+  }
   if (att) {
     att.kills++;
     if (M.active) M.score[att.team]++;
@@ -5392,6 +5421,7 @@ function initLobbyUI() {
 }
 
 function cleanupMatch() {
+  $('deathOverlay').classList.remove('active');
   if (botGroup) { scene.remove(botGroup); botGroup = null; }
   units = [P, ...Array.from(NET.remotes.values())];
   M.active = false;
