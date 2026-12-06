@@ -3688,7 +3688,9 @@ function placeUnit(u, idx) {
 
   if (u === P) {
     $('deathOverlay').classList.remove('active');
-    P.pitch = 0; P.vy = 0; P.stance = 'stand'; P.h = CFG.standH; P.peek = P.peekVal = 0;
+    input.jump = false; input.sprint = false;
+    P.pitch = 0; P.vy = 0; P.grounded = true; P.moving = false; P.sprinting = false;
+    P.stance = 'stand'; P.h = CFG.standH; P.peek = P.peekVal = 0;
     P.sprintLocked = false;
     P.slideT = 0; P.slideDirX = P.slideDirZ = 0; P.proneSprintResume = null;
     P.flashT = 0; P.grenades = [2, 1, 1]; P.curThrow = +$('selThrowable').value;
@@ -3740,6 +3742,7 @@ function damageUnit(u, dmg, att, weaponLabel = 'RIFLE', headshot = false) {
   u.respawnT = 3.0;
   if (u === P) {
     releaseInputs();
+    input.jump = false; input.sprint = false;
     $('deathOverlay').classList.add('active');
     $('respawnMsg').textContent = 'ELIMINATED';
   }
