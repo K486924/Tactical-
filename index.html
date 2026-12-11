@@ -4699,37 +4699,41 @@ function loadMap(def) {
 function renderGameFrame() {
   if (scoped && viewMode === 'fps' && scopeTarget && scopeLensMesh && scopeCamera) {
     const oldViewVisible = viewGunGroup.visible;
+    const oldShadowEnabled = renderer.shadowMap.enabled;
     scopeLensMesh.visible = false;
     viewGunGroup.visible = false;
 
-    // Copy the exact current gameplay-camera pose every frame. The optic has its
-    // own square projection, so zoom rendering cannot leave the main camera stale.
-    camera.updateMatrixWorld(true);
-    scopeCamera.position.copy(camera.position);
-    scopeCamera.quaternion.copy(camera.quaternion);
-    scopeCamera.fov = W.scopeFov;
-    scopeCamera.aspect = 1;
-    scopeCamera.near = camera.near;
-    scopeCamera.far = camera.far;
-    scopeCamera.updateProjectionMatrix();
-    scopeCamera.updateMatrixWorld(true);
-    scene.updateMatrixWorld(true);
-
-    // The optic is a second scene pass. Keep it lightweight on phones:
-    // render at the capped lens resolution without calculating scene shadows twice.
-    const oldShadowEnabled = renderer.shadowMap.enabled;
-    renderer.shadowMap.enabled = false;
     try {
+      // Render the magnified view only into the off-screen square texture.
+      camera.updateMatrixWorld(true);
+      scopeCamera.position.copy(camera.position);
+      scopeCamera.quaternion.copy(camera.quaternion);
+      scopeCamera.fov = W.scopeFov;
+      scopeCamera.aspect = 1;
+      scopeCamera.near = camera.near;
+      scopeCamera.far = camera.far;
+      scopeCamera.updateProjectionMatrix();
+      scopeCamera.updateMatrixWorld(true);
+      scene.updateMatrixWorld(true);
+
+      renderer.shadowMap.enabled = false;
       renderer.setRenderTarget(scopeTarget);
+      renderer.setViewport(0, 0, scopeTarget.width, scopeTarget.height);
+      renderer.setScissorTest(false);
       renderer.clear();
       renderer.render(scene, scopeCamera);
     } finally {
+      // Explicitly restore the default framebuffer's full-size viewport.
+      // This prevents the square optic target from leaving the main game
+      // rendered into a square viewport (which looks squashed/flattened).
       renderer.setRenderTarget(null);
+      renderer.setViewport(0, 0, innerWidth, innerHeight);
+      renderer.setScissorTest(false);
       renderer.shadowMap.enabled = oldShadowEnabled;
+      viewGunGroup.visible = oldViewVisible;
+      scopeLensMesh.visible = true;
     }
 
-    viewGunGroup.visible = oldViewVisible;
-    scopeLensMesh.visible = true;
     renderer.render(scene, camera);
   } else {
     if (scopeLensMesh) scopeLensMesh.visible = false;
