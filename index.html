@@ -3092,12 +3092,14 @@ let lookAccX = 0, lookAccY = 0;
 function updatePlayer(dt) {
   const sensitivityFov = scoped ? W.scopeFov : camera.fov;
   const zoomFactor = CFG.fov / Math.max(5, sensitivityFov);
-  const sc = 1 / Math.pow(zoomFactor, 0.6);
+  // Keep magnified aim controllable: one sensitivity reduction for zoom,
+  // not another large reduction from the scoped smoothing factor.
+  const sc = scoped ? 1 / Math.sqrt(zoomFactor) : 1 / Math.pow(zoomFactor, 0.6);
   const stunTurn = P.stunT > 0 ? 0.45 : 1.0;
   lookAccX += input.lookDX;
   lookAccY += input.lookDY;
   input.lookDX = input.lookDY = 0;
-  const lookSmooth = scoped ? 0.45 : (W.ads ? 0.65 : 1.0);
+  const lookSmooth = scoped ? 1.0 : (W.ads ? 0.65 : 1.0);
   if (scoped && Math.hypot(lookAccX, lookAccY) < 0.7) {
     // Ignore sub-pixel resting-thumb noise without losing larger accumulated drags.
   } else {
@@ -4713,10 +4715,18 @@ function renderGameFrame() {
     scopeCamera.updateMatrixWorld(true);
     scene.updateMatrixWorld(true);
 
-    renderer.setRenderTarget(scopeTarget);
-    renderer.clear();
-    renderer.render(scene, scopeCamera);
-    renderer.setRenderTarget(null);
+    // The optic is a second scene pass. Keep it lightweight on phones:
+    // render at the capped lens resolution without calculating scene shadows twice.
+    const oldShadowEnabled = renderer.shadowMap.enabled;
+    renderer.shadowMap.enabled = false;
+    try {
+      renderer.setRenderTarget(scopeTarget);
+      renderer.clear();
+      renderer.render(scene, scopeCamera);
+    } finally {
+      renderer.setRenderTarget(null);
+      renderer.shadowMap.enabled = oldShadowEnabled;
+    }
 
     viewGunGroup.visible = oldViewVisible;
     scopeLensMesh.visible = true;
@@ -4730,7 +4740,7 @@ function renderGameFrame() {
 function resizeGame() {
   if (!renderer || !camera) return;
   const w = innerWidth, h = innerHeight;
-  if (scopeTarget) { const size = Math.max(256, Math.min(768, Math.round(Math.min(w, h) * 0.8))); scopeTarget.setSize(size, size); }
+  if (scopeTarget) { const size = Math.max(256, Math.min(384, Math.round(Math.min(w, h) * 0.62))); scopeTarget.setSize(size, size); }
   if (scopeLensMesh) {
     const lensH = 2 * 0.52 * Math.tan(THREE.MathUtils.degToRad(CFG.fov / 2));
     const aperturePx = 0.58 * Math.min(w, h);
